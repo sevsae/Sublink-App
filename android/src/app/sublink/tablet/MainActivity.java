@@ -1,10 +1,12 @@
 package app.sublink.tablet;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -12,9 +14,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -24,6 +28,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -71,13 +76,18 @@ public class MainActivity extends Activity {
     String pairId;               // the "may I connect?" request waiting for Allow on the PC
     boolean searching;
     int misses;
+    BtPrinter bt;                // this tablet's Bluetooth label printer (if the PC sends labels here)
+    Runnable afterPermission;    // what to do once Bluetooth permission is granted
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // stays on during a live
         prefs = getSharedPreferences("sublink", MODE_PRIVATE);
+        bt = new BtPrinter(this);
+        bt.choose(prefs.getString("printer", null), prefs.getString("printerName", null));
         buildViews();
+        new Thread(this::printLoop, "labels").start();
         if (!takeLink(getIntent())) start();
     }
 
@@ -301,11 +311,15 @@ public class MainActivity extends Activity {
 
     /** One request to SubLink; the response body if it answered 200, else null. */
     static String http(String method, String h, String path, String token, String json) {
+        return http(method, h, path, token, json, 4000);
+    }
+
+    static String http(String method, String h, String path, String token, String json, int readMs) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL("http://" + h + ":" + PORT + path).openConnection();
             c.setConnectTimeout(1500);
-            c.setReadTimeout(4000);
+            c.setReadTimeout(readMs);
             c.setRequestMethod(method);
             if (token != null) c.setRequestProperty("X-Token", token);
             if (json != null) {
@@ -356,6 +370,128 @@ public class MainActivity extends Activity {
         }
     };
 
+    // ---- this tablet's Bluetooth label printer -------------------------------------------------------
+
+    /**
+     * While the PC is set to "Phone/tablet Bluetooth printer": ask it for the next label (it answers
+     * within 25 s, a label or nothing), print it, report back. A failed print is reported, and the
+     * PC sends it again a little later, in order, so a label is never lost.
+     */
+    void printLoop() {
+        while (true) {
+            String h = host, token = token();
+            if (h == null || token == null || bt.address == null) {
+                BtPrinter.sleep(2000);
+                continue;
+            }
+            String r = http("GET", h, "/api/printjob?wait=25", token, null, 35000);
+            JSONObject job = null;
+            try {
+                job = r == null ? null : new JSONObject(r);
+            } catch (Exception ignored) {
+                // treated as no answer
+            }
+            if (job == null) { // PC away (restart, Wi-Fi): the watchdog finds it again
+                BtPrinter.sleep(3000);
+                continue;
+            }
+            if (!job.optBoolean("use")) { // the PC prints labels on its own printer
+                BtPrinter.sleep(10000);
+                continue;
+            }
+            String id = job.optString("id", "");
+            if (id.isEmpty()) continue; // no label within 25 s: ask again
+            boolean ok;
+            try {
+                bt.print(Base64.decode(job.optString("data"), Base64.DEFAULT));
+                ok = true;
+            } catch (Exception e) {
+                ok = false;
+            }
+            try {
+                http("POST", h, "/api/printjob/done", token, new JSONObject().put("id", id).put("ok", ok).toString());
+            } catch (Exception ignored) {
+                // PC away: it times the label out and sends it again
+            }
+            printerChanged();
+            if (!ok) BtPrinter.sleep(3000);
+        }
+    }
+
+    /** Tells the Setup tab (if open) that the printer's state changed. */
+    void printerChanged() {
+        ui.post(() -> web.evaluateJavascript("window.subLinkPrinterState&&subLinkPrinterState()", null));
+    }
+
+    /** What the SubLink page can ask the app (window.SubLinkApp in the page). */
+    class Bridge {
+        @JavascriptInterface
+        public String printerInfo() {
+            return bt.info().toString();
+        }
+
+        @JavascriptInterface
+        public void findPrinters() {
+            ui.post(() -> withBluetooth(() -> bt.find(list ->
+                    web.evaluateJavascript("window.subLinkPrinters&&subLinkPrinters(" + list + ")", null))));
+        }
+
+        @JavascriptInterface
+        public void choosePrinter(String address) {
+            ui.post(() -> withBluetooth(() -> {
+                String name = null;
+                try {
+                    name = bt.adapter.getRemoteDevice(address).getName();
+                } catch (Exception ignored) {
+                    // no name: the address is shown instead
+                }
+                prefs.edit().putString("printer", address).putString("printerName", name).apply();
+                final String label = name;
+                new Thread(() -> {
+                    bt.choose(address, label);
+                    printerChanged();
+                }).start();
+            }));
+        }
+
+        @JavascriptInterface
+        public void forgetPrinter() {
+            prefs.edit().remove("printer").remove("printerName").apply();
+            new Thread(() -> {
+                bt.choose(null, null);
+                printerChanged();
+            }).start();
+        }
+    }
+
+    /** Runs `then` once Bluetooth may be used (asks for permission the first time). */
+    void withBluetooth(Runnable then) {
+        List<String> need = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 31) {
+            need.add(Manifest.permission.BLUETOOTH_SCAN);
+            need.add(Manifest.permission.BLUETOOTH_CONNECT);
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            need.add(Manifest.permission.ACCESS_FINE_LOCATION); // Android needs it to search for BLE printers
+        }
+        List<String> missing = new ArrayList<>();
+        for (String p : need) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+        }
+        if (missing.isEmpty()) {
+            then.run();
+            return;
+        }
+        afterPermission = then;
+        requestPermissions(missing.toArray(new String[0]), 7);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        Runnable then = afterPermission;
+        afterPermission = null;
+        if (then != null) then.run(); // without the permission, it finds fewer printers / reports why it can't
+    }
+
     // ---- screens -----------------------------------------------------------------------------------
 
     void buildViews() {
@@ -383,6 +519,7 @@ public class MainActivity extends Activity {
             }
         });
         web.setDownloadListener((url, ua, disposition, mime, length) -> openOutside(url)); // CSV export
+        web.addJavascriptInterface(new Bridge(), "SubLinkApp"); // the Setup tab's "This tablet's Bluetooth printer"
         web.setVisibility(View.GONE);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 

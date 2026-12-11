@@ -270,6 +270,61 @@ class WindowsRaw:
             win32print.ClosePrinter(h)
 
 
+class TabletPrinter:
+    """Labels printed by the SubLink app on a phone/tablet with a Bluetooth printer (for a PC
+    without Bluetooth). The PC still makes every label; the app asks for the next one
+    (take), prints it, and reports back (done). send() waits for that report, so a missing or
+    failed tablet is an error like a jammed printer, and PrintQueue retries it in order."""
+    NAME = "@tablet"
+
+    def __init__(self, wait=30):
+        self.wait = wait
+        self.jobs = queue.Queue()
+        self.pending, self.lock = {}, threading.Lock()
+        self.seen = 0.0  # last time an app asked for work
+
+    def send(self, data):
+        jid = os.urandom(8).hex()
+        slot = {"data": data, "ok": False, "ev": threading.Event()}
+        with self.lock:
+            self.pending[jid] = slot
+        self.jobs.put(jid)
+        try:
+            if not slot["ev"].wait(self.wait) or not slot["ok"]:
+                raise IOError("the phone/tablet printer didn't print this label")
+        finally:
+            with self.lock:
+                self.pending.pop(jid, None)
+
+    def take(self, timeout):
+        """(job id, label bytes) for the app, or None if nothing came within `timeout` seconds."""
+        self.seen = time.time()
+        end = time.time() + timeout
+        try:
+            while True:
+                jid = self.jobs.get(timeout=max(0.01, end - time.time()))
+                with self.lock:
+                    slot = self.pending.get(jid)
+                if slot:  # else: it timed out already and is being retried as a new job
+                    return jid, slot["data"]
+        except queue.Empty:
+            return None
+        finally:
+            self.seen = time.time()
+
+    def done(self, jid, ok):
+        with self.lock:
+            slot = self.pending.get(jid or "")
+        if not slot:
+            return False
+        slot["ok"] = bool(ok)
+        slot["ev"].set()
+        return True
+
+    def online(self):
+        return time.time() - self.seen < 45  # the app asks again at least every ~25 s
+
+
 class PrintQueue:
     """One worker, in-order, retries with backoff, minimum gap between labels."""
     def __init__(self, backend, on_done, min_gap=0.4, max_tries=6):

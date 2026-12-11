@@ -20,6 +20,11 @@ allow SubLink on private networks (needed for phones and tablets).
 You only do this once. (If the search can't find the PC, tap **Use a link instead** and paste the
 Phone link from SubLink → Setup → Connect a phone.) After that the app finds the PC by itself, even when the PC restarts and gets a new address.
 
+**Bluetooth label printer on the tablet** (for a PC without Bluetooth): in the SubLink app on the tablet,
+open **Setup** → **This tablet's Bluetooth printer** → **Find printers**, pick the printer, then tap
+**Print labels here**. Every label (from TikTok, the PC or any phone) then prints on it. Keep the app open
+during the live.
+
 **iPhone:** open the Phone link in Safari, then Share → **Add to Home Screen**.
 
 ## Build

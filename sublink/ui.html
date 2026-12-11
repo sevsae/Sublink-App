@@ -326,7 +326,20 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
       <button class="p" id="prSave">Save printer</button>
       <button id="prTest">Test print</button>
     </div>
-    <p class="hint">Plug the printer in and install its Windows driver first. Labels print from this PC, including ones made on the phone.</p>
+    <p class="hint">USB printer: plug it into this PC and install its Windows driver first. Bluetooth printer: pick <b>Phone/tablet Bluetooth printer</b> and connect it in the SubLink app on the phone or tablet. Either way, every label prints there, including ones made on other devices.</p>
+  </div>
+
+  <div class="panel" id="btPanel" hidden>
+    <h2>This tablet's Bluetooth printer</h2>
+    <p class="hint" style="margin:0 0 8px">Status: <b id="btState">…</b></p>
+    <p class="hint" id="btUseHint" hidden style="color:var(--warn)">Labels still print on the PC. Tap <b>Print labels here</b> so this tablet's printer gets them.</p>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="p" id="btFind">Find printers</button>
+      <button id="btUse" hidden>Print labels here</button>
+      <button class="ghost" id="btForget" hidden>Forget printer</button>
+    </div>
+    <div id="btList" class="row" style="flex-wrap:wrap;margin-top:10px"></div>
+    <p class="hint">Turn the printer on. Paired printers (Settings → Bluetooth) show up straight away; others are found by a short search. Keep the SubLink app open during the live: it prints every label the PC makes.</p>
   </div>
 
   <div class="panel">
@@ -363,8 +376,40 @@ async function loadPrinters(){
   const d=await api('/api/printers');if(d.error)return;
   $('prMissing').hidden=d.can_print;
   $('prName').innerHTML='<option value="">No printer: save labels as files</option>'
+    +`<option value="@tablet" ${d.selected==='@tablet'?'selected':''}>Phone/tablet Bluetooth printer (SubLink app)</option>`
     +d.printers.map(n=>`<option value="${esc(n)}" ${n===d.selected?'selected':''}>${esc(n)}</option>`).join('');
   [$('prW').value,$('prH').value]=d.size;
+  renderBt();
+}
+
+// ---- Inside the SubLink tablet app: its Bluetooth printer (window.SubLinkApp is the app's bridge) ----
+const BT=window.SubLinkApp;
+function renderBt(){
+  if(!BT)return;
+  $('btPanel').hidden=false;
+  let s={};try{s=JSON.parse(BT.printerInfo())}catch(e){}
+  $('btState').textContent=s.state||'no printer chosen';
+  $('btForget').hidden=!s.address;
+  const here=state.printer_name==='@tablet';
+  $('btUse').hidden=!s.address||here;$('btUseHint').hidden=!s.address||here;
+}
+window.subLinkPrinterState=()=>renderBt(); // the app calls this when its printer connects / prints / fails
+window.subLinkPrinters=list=>{             // the app's search results
+  $('btFind').disabled=false;$('btFind').textContent='Find printers';
+  $('btList').replaceChildren(...(list.length?list:[{none:1}]).map(p=>{
+    if(p.none){const t=document.createElement('p');t.className='hint';t.textContent='No Bluetooth printers found. Is it on and close by?';return t}
+    const b=document.createElement('button');b.textContent=(p.name||p.address)+(p.paired?'':' (new)');
+    b.onclick=()=>{BT.choosePrinter(p.address);$('btList').replaceChildren();renderBt();toast('Connecting to '+(p.name||'printer')+'…')};
+    return b;
+  }));
+};
+if(BT){
+  $('btFind').onclick=()=>{$('btFind').disabled=true;$('btFind').textContent='Searching…';BT.findPrinters()};
+  $('btForget').onclick=()=>{BT.forgetPrinter();renderBt()};
+  $('btUse').onclick=async()=>{
+    const r=await api('/api/printer',{name:'@tablet',width:$('prW').value,height:$('prH').value});
+    toast(r.error||'Labels now print on this tablet');if(!r.error){state.printer_name='@tablet';loadPrinters()}
+  };
 }
 $('prRefresh').onclick=loadPrinters;
 $('prSave').onclick=async()=>{
@@ -756,6 +801,7 @@ async function load(){
   const idle=el=>document.activeElement!==el;
   if(idle($('h')))$('h').value=d.tiktok_handle?'@'+d.tiktok_handle:'';
   if(idle($('prName'))&&[...$('prName').options].some(o=>o.value===d.printer_name))$('prName').value=d.printer_name;
+  if(view==='setup')renderBt();
   if(idle($('prW'))&&idle($('prH'))&&d.printer_size)[$('prW').value,$('prH').value]=d.printer_size;
   if(!$('ttSwitch').hasAttribute('aria-busy'))setSwitch(!!d.tiktok_on); // the PC is the truth: every device shows the same
   if(d.phone_url&&$('phoneUrl').value!==d.phone_url)$('phoneUrl').value=d.phone_url;

@@ -397,6 +397,15 @@ class T(unittest.TestCase):
             self.assertEqual(call("/api/pair/answer", {"id": pid, "allow": True})[0], 200)
             self.assertEqual(json.loads(call(f"/api/pair?id={pid}", token="")[1])["token"], "tok")
             self.assertEqual(call("/api/pair", {"device": "x"}, token="", host="evil.com")[0], 401)
+            self.assertEqual(json.loads(call("/api/printjob?wait=0")[1]), {"use": False})  # PC prints itself
+            self.assertEqual(call("/api/printjob?wait=0", token="x")[0], 401)
+            self.core.choose_printer("@tablet", 50, 30)
+            self.core.tablet.wait = 5
+            self.core.printq.submit(None, b"LABEL")
+            j = json.loads(call("/api/printjob?wait=3")[1])
+            self.assertEqual((j["use"], j["data"]), (True, "TEFCRUw="))
+            self.assertEqual(json.loads(call("/api/printjob/done", {"id": j["id"], "ok": True})[1]), {"ok": True})
+            self.core.choose_printer("", 50, 30)
             call("/api/price", {"free": True, "qty": 1})                         # the FREE button
             self.assertEqual((self.core.free, self.core.price), (True, 0.0))
             self.assertTrue(json.loads(call("/api/board")[1])["free"])
@@ -434,6 +443,31 @@ class T(unittest.TestCase):
         new = self.core.edit(pin)["ok"]                                          # "Print as FREE"
         self.assertTrue(next(i for c in self.core.store.board() for i in c["items"] if i["seq"] == new)["free"])
         self.assertIn("error", self.core.edit(new, price=0))                     # typing ₱0 is still refused
+
+    def test_tablet_bluetooth_printer(self):
+        import base64
+        import threading
+        from sublink.printing import TabletPrinter
+        self.assertEqual(self.core.choose_printer("@tablet", 30, 20), {"ok": True})  # no Windows printer needed
+        self.assertIs(self.core.printq.backend, self.core.tablet)
+        self.assertIn("not connected", self.core.status_now()["printer_error"])  # no app has asked yet
+        self.core.tablet.wait = 5
+        seq = self.core.mine("@ana", "Ana")["ok"]
+        job = self.core.tablet.take(3)                                            # the app takes the label
+        self.assertIn(b"SIZE 30 mm,20 mm", job[1])
+        self.assertNotIn("printer_error", self.core.status_now())                 # app seen: connected
+        self.assertTrue(self.core.tablet.done(job[0], True))
+        time.sleep(0.8)
+        self.assertTrue(self.core.store.board()[0]["items"][0]["printed"], seq)
+        self.assertIsNone(self.core.tablet.take(0.2))                             # nothing else waiting
+        # a failed Bluetooth print is retried as a new job, never lost
+        t = TabletPrinter(wait=2)
+        threading.Thread(target=lambda: self.assertRaises(IOError, t.send, b"x"), daemon=True).start()
+        j = t.take(2)
+        t.done(j[0], False)
+        self.assertFalse(t.done("nope", True))
+        self.assertEqual(base64.b64decode(base64.b64encode(job[1])), job[1])
+        self.core.choose_printer("", 30, 20)
 
     def test_tablet_pairing(self):
         self.core.token = "k" * 22

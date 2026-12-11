@@ -2,6 +2,7 @@
 
 Run:  python -m sublink.app   (then open the printed URL; it carries a one-time token)
 """
+import base64
 import csv
 import io
 import json
@@ -22,7 +23,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .listener import PinListener
 from . import printing
-from .printing import DryRun, PrintQueue, WindowsRaw, label
+from .printing import DryRun, PrintQueue, TabletPrinter, WindowsRaw, label
 from .store import Store, clean_handle
 
 PORT = 8765
@@ -108,6 +109,7 @@ class Core:
         self.recent = {}  # username -> [timestamps], flood guard against spam / replays
         self.dryrun = DryRun(os.path.join(data_dir, "labels"))
         self.printq = PrintQueue(self.dryrun, self._printed)
+        self.tablet = TabletPrinter()  # a phone/tablet with a Bluetooth printer, via the SubLink app
         saved = self.store.get_config("printer", {})  # chosen in Setup; survives restarts
         self.label_size = tuple(saved.get("size", (50, 30)))
         self.set_printer(saved.get("name") or printer or "")
@@ -174,10 +176,12 @@ class Core:
                 q.put(kind)
 
     def set_printer(self, name):
-        """'' = no printer (labels saved as files in data/labels)."""
-        self.printq.backend = WindowsRaw(name) if name else self.dryrun
+        """'' = no printer (labels saved as files in data/labels); "@tablet" = the Bluetooth printer
+        of a phone/tablet running the SubLink app."""
+        tablet = name == TabletPrinter.NAME
+        self.printq.backend = self.tablet if tablet else WindowsRaw(name) if name else self.dryrun
         self.printer_name = name
-        self.status["printer"] = name or "dry-run"
+        self.status["printer"] = "phone/tablet (Bluetooth)" if tablet else name or "dry-run"
         self.status.pop("printer_error", None)
 
     def choose_printer(self, name, width, height):
@@ -189,7 +193,7 @@ class Core:
         if not (25 <= size[0] <= 120 and 15 <= size[1] <= 120):
             return {"error": "label size must be 25-120 mm wide and 15-120 mm tall"}
         name = (name or "").strip()
-        if name:
+        if name and name != TabletPrinter.NAME:
             if not printing.CAN_PRINT:
                 return {"error": "printer support isn't installed on this PC (pywin32)"}
             if name not in printing.list_printers():  # only printers Windows actually has
@@ -199,6 +203,13 @@ class Core:
         self.store.set_config("printer", {"name": name, "size": list(size)})
         self.publish("status")
         return {"ok": True}
+
+    def status_now(self):
+        """Status for the screens, plus a warning when labels go to a phone/tablet that isn't there."""
+        s = dict(self.status)
+        if self.printq.backend is self.tablet and not self.tablet.online() and "printer_error" not in s:
+            s["printer_error"] = "phone/tablet printer not connected: open the SubLink app on it"
+        return s
 
     def _label(self, username, nickname, price, qty, seq, free=False):
         return label(username, nickname, price, qty, seq, *self.label_size, free=free)
@@ -397,7 +408,7 @@ def make_handler(core, token):
             if not self._auth():
                 return self._json({"error": "unauthorized"}, 401)
             if p == "/api/board":
-                return self._json({"board": core.store.board(), "status": core.status,
+                return self._json({"board": core.store.board(), "status": core.status_now(),
                                    "price": core.price, "qty": core.qty, "free": core.free,
                                    "presets": core.store.get_config("presets", DEFAULT_PRESETS),
                                    "phone_url": core.phone_url(),
@@ -411,6 +422,16 @@ def make_handler(core, token):
                 return self._json({"lives": core.store.lives()})
             if p == "/api/mines":
                 return self._json({"mines": core.store.mines(live)})
+            if p == "/api/printjob":  # the SubLink app with a Bluetooth printer asks for the next label
+                if core.printq.backend is not core.tablet:
+                    return self._json({"use": False})  # this PC prints the labels itself
+                try:
+                    wait = min(25.0, max(0.0, float((parse_qs(urlparse(self.path).query).get("wait") or ["25"])[0])))
+                except ValueError:
+                    wait = 25.0
+                job = core.tablet.take(wait)
+                return self._json({"use": True, "id": job[0], "data": base64.b64encode(job[1]).decode()}
+                                  if job else {"use": True})
             if p == "/api/printers":
                 return self._json({"printers": printing.list_printers(), "can_print": printing.CAN_PRINT,
                                    "selected": core.printer_name, "size": list(core.label_size)})
@@ -468,6 +489,8 @@ def make_handler(core, token):
                 return self._json(r, 429 if "error" in r else 200)
             if not self._auth():
                 return self._json({"error": "unauthorized"}, 401)
+            if p == "/api/printjob/done":  # the app printed it (ok) or its printer failed
+                return self._json({"ok": core.tablet.done(d.get("id"), d.get("ok"))})
             if p == "/api/pair/answer":
                 r = core.pair_answer(d.get("id"), bool(d.get("allow")))
             elif p == "/api/mine":

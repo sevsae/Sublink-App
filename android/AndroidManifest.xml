@@ -2,10 +2,18 @@
 <!-- SubLink tablet app: opens the SubLink screen from the PC and finds the PC again by itself. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.sublink.tablet"
-    android:versionCode="2"
-    android:versionName="1.1">
+    android:versionCode="3"
+    android:versionName="1.3">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Bluetooth label printer: Android 12+ asks for "Nearby devices"; older Android for location (to search) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
         android:label="SubLink"

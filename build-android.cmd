@@ -31,7 +31,7 @@ if errorlevel 1 goto fail
 "%BT%\aapt2.exe" link -I "%JAR%" --manifest android\AndroidManifest.xml --min-sdk-version 21 --target-sdk-version 34 -o "%OUT%\unsigned.apk" "%OUT%\res.zip"
 if errorlevel 1 goto fail
 rem --release 8: java.* from Java 8 (lambdas compile; d8 converts them for Android), android.* from the SDK
-javac --release 8 -encoding UTF-8 -classpath "%JAR%" -d "%OUT%\classes" android\src\app\sublink\tablet\MainActivity.java
+javac --release 8 -encoding UTF-8 -classpath "%JAR%" -d "%OUT%\classes" android\src\app\sublink\tablet\MainActivity.java android\src\app\sublink\tablet\BtPrinter.java
 if errorlevel 1 goto fail
 jar cf "%OUT%\classes.jar" -C "%OUT%\classes" .
 call "%BT%\d8.bat" --release --min-api 21 --lib "%JAR%" --output "%OUT%\dex" "%OUT%\classes.jar"
