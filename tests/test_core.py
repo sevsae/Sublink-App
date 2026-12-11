@@ -11,6 +11,18 @@ from sublink.printing import label  # noqa: E402
 from sublink.store import clean_handle  # noqa: E402
 
 
+def tspl_text(data):
+    """A label's TSPL as text, with the picture bytes of BITMAP commands (the price tag) left out."""
+    import re
+    out, i = b"", 0
+    for m in re.finditer(rb"BITMAP \d+,\d+,(\d+),(\d+),0,", data):
+        if m.start() < i:
+            continue
+        out += data[i:m.end()]
+        i = m.end() + int(m.group(1)) * int(m.group(2))
+    return (out + data[i:]).decode("ascii")
+
+
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
@@ -49,7 +61,8 @@ class T(unittest.TestCase):
         time.sleep(0.8)                                                          # printed at once, no price needed
         self.assertTrue(os.listdir(self.core.dryrun.folder))
         self.assertTrue(self.core.store.board()[0]["items"][0]["printed"])
-        self.assertIn(b'"PHP ____"', label("ana_k", "", 0, 1, 1))                # blank to write the price in
+        from sublink.printing import _amount
+        self.assertEqual(_amount(0, 1), "PHP ____")                               # blank to write the price in
         self.assertEqual(self.core.edit(seq), {"error": "pick a price first"})
         self.core.price = 200
         self.assertIn("ok", self.core.edit(seq))
@@ -142,10 +155,10 @@ class T(unittest.TestCase):
             self.assertIn("error", self.core.choose_printer("Not There", 50, 30))  # only real printers
             self.assertEqual(self.core.choose_printer("Xprinter", 60, 40), {"ok": True})
         self.assertEqual((self.core.status["printer"], self.core.label_size), ("Xprinter", (60, 40)))
-        self.assertEqual(self.core.store.get_config("printer"), {"name": "Xprinter", "size": [60, 40]})
+        self.assertEqual(self.core.store.get_config("printer"), {"name": "Xprinter", "size": [60, 40], "flip": False})
         self.core.choose_printer("", 60, 40)  # back to no printer
         self.assertIs(self.core.printq.backend, self.core.dryrun)
-        self.assertIn("SIZE 60 mm,40 mm", self.core._label("a", "", 1, 1, 1).decode())
+        self.assertIn("SIZE 60 mm,40 mm", tspl_text(self.core._label("a", "", 1, 1, 1)))
 
     def test_test_print_records_no_sale(self):
         self.core.printq.submit(None, self.core._label("t", "", 1, 1, 0))
@@ -282,7 +295,7 @@ class T(unittest.TestCase):
         self.assertTrue(self.core.store.board()[0]["items"][0]["printed"], seq)
 
     def test_label_is_ascii_and_quote_safe(self):
-        data = label('x"y', "Ana", 100, 1, 7).decode("ascii")
+        data = tspl_text(label('x"y', "Ana", 100, 1, 7))
         self.assertNotIn('""', data.split("TEXT")[1])
         self.assertIn("PRINT 1,1", data)
 
@@ -293,17 +306,17 @@ class T(unittest.TestCase):
         for nick, want in cases.items():
             self.assertEqual(plain_text(nick), want, nick)
             data = label("shop", nick, 150, 1, 9)
-            self.assertNotIn(b"BITMAP", data, nick)                    # printer font, like every label
+            self.assertNotIn(b"BITMAP 0,0,", data, nick)               # printer font (only the price tag is a picture)
             self.assertIn(f'"{want}"'.encode(), data, nick)
         self.assertEqual(plain_text("김민지 \U0001F338"), "김민지")  # other alphabets are kept
 
     def test_label_sizes_are_standard(self):
         import re
         sizes = lambda u, n, p, q: [r[:3] for r in re.findall(r'TEXT \d+,\d+,"(\d)",0,(\d),(\d),"(.*)"',
-                                                                 label(u, n, p, q, 1).decode())]
+                                                                 tspl_text(label(u, n, p, q, 1)))]
         a, b = sizes("ana", "Ana", 50, 1), sizes("mariaclara.ph", "Maria Clara Santos", 1200, 2)
         self.assertEqual(a, b)  # short or long, every line gets the same size
-        self.assertEqual(a[0], ("4", "1", "2"))  # 50x30 mm: big bold @name
+        self.assertEqual(a[0], ("4", "1", "1"))  # 50x30 mm: big bold @name
 
     def test_other_alphabets_print_as_picture(self):
         import re
@@ -332,22 +345,35 @@ class T(unittest.TestCase):
         for wmm, hmm in [(50, 30), (40, 30), (58, 40), (100, 50), (40, 20)]:
             W, H = wmm * 8, hmm * 8
             for u, n, p, q in cases:
-                tspl = label(u, n, p, q, 1234, wmm, hmm).decode()
+                data = label(u, n, p, q, 1234, wmm, hmm)
+                tspl = tspl_text(data)
                 rows = re.findall(r'TEXT (\d+),(\d+),"(\d)",0,(\d),(\d),"(.*)"', tspl)
                 self.assertTrue(rows)
+                msg = f"{wmm}x{hmm} {u!r}"
                 for x, y, f, mx, my, text in rows:
                     tw, th = len(text) * FONTS[f][0] * int(mx), FONTS[f][1] * int(my)
-                    msg = f"{wmm}x{hmm} {u!r} line {text!r}"
                     self.assertLessEqual(int(x) + tw, W, msg)        # no run-off on the right
                     self.assertLessEqual(int(y) + th, H, msg)        # no run-off at the bottom
                     self.assertLessEqual(abs(W - tw - 2 * int(x)), 2, msg)  # centred (bold copy is 1 dot over)
-                height = lambda r: FONTS[r[2]][1] * int(r[4])
-                name, price = rows[0], next(r for r in rows if r[5].startswith("PHP"))
+                name = rows[0]
                 self.assertEqual(rows[1][5], name[5])  # name printed twice = bold
-                if height(name) > 12:  # at the smallest font both are equal; the name is still the bold one
-                    self.assertGreater(height(name), height(price), f"{wmm}x{hmm} {u!r}")  # name stands out most
-        self.assertIn('"PHP 150"', label("ana_k", "", 150, 1, 1).decode())  # short price stays big
-        self.assertNotIn('""', label("ana_k", "", 150, 1, 1).decode())  # no blank nickname line
+                lines = [r[5] for r in rows if r[2:5] == name[2:5]][::2]  # the @name's lines (bold = 2 copies)
+                self.assertLessEqual(len(lines), 2, msg)                     # a long name: 2 lines at most
+                self.assertEqual("".join(lines), "@" + u, msg)               # nothing cut off
+                (bx, by, bw, bh), = [tuple(map(int, m)) for m in re.findall(rb"BITMAP (\d+),(\d+),(\d+),(\d+),0,", data)]
+                self.assertEqual(by + bh, H - 12, msg)                       # the price tag sits on the bottom line
+                self.assertLessEqual(abs(W - bw * 8 - 2 * bx), 8, msg)       # centred
+                self.assertLessEqual(bx + bw * 8, W, msg)
+                self.assertNotIn("#1234", tspl)                              # no order number
+        self.assertNotIn('""', tspl_text(label("ana_k", "", 150, 1, 1)))  # no blank nickname line
+        self.assertIn("DIRECTION 0", tspl_text(label("ana_k", "", 150, 1, 1)))      # right way up
+        self.assertIn("DIRECTION 1", tspl_text(label("ana_k", "", 150, 1, 1, flip=True)))  # "upside down" setting
+        from unittest import mock
+        with mock.patch("sublink.printing._price_tag", return_value=None):  # no Pillow / fonts on the PC
+            self.assertIn('"PHP 150"', label("ana_k", "", 150, 1, 1).decode())  # printer-font price instead
+        from sublink.printing import _wrap
+        self.assertEqual(_wrap("@www.tiktokgojo2", 13), ["@www.", "tiktokgojo2"])  # breaks after the dot
+        self.assertEqual(_wrap("@ana_k", 13), ["@ana_k"])
 
     def test_http_auth_host_export_unblock(self):
         import json
@@ -423,8 +449,9 @@ class T(unittest.TestCase):
         self.assertEqual((item["seq"], item["price"], item["free"]), (new, 0, True))
         self.assertTrue(self.core.store.mines()[0]["free"])
         self.assertEqual(self.core.reprint(new), {"ok": True})
-        self.assertIn(b'"FREE"', label("gift", "", 0, 1, 5, free=True))              # label says FREE, not PHP 0
-        self.assertIn(b'"FREE x2"', label("gift", "", 0, 2, 5, free=True))
+        from sublink.printing import _amount
+        self.assertEqual(_amount(0, 1, True), "FREE")                                # label says FREE, not PHP 0
+        self.assertEqual(_amount(0, 2, True), "FREE x2")
         self.assertIn("error", self.core.edit(new, price=0))                     # a plain ₱0 edit is still refused
         priced = self.core.edit(new, price=150)["ok"]                            # a giveaway can get a price later
         self.assertFalse(self.core.store.board()[0]["items"][0]["free"])

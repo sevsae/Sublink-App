@@ -322,6 +322,7 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
       <input id="prH" type="number" inputmode="numeric" min="15" max="120" aria-label="Label height in mm" style="max-width:90px">
       <span class="hint" style="margin:0">width × height</span>
     </div>
+    <label class="ck"><input type="checkbox" id="prFlip"> <span>Labels come out upside down: turn them round</span></label>
     <div class="row" style="flex-wrap:wrap">
       <button class="p" id="prSave">Save printer</button>
       <button id="prTest">Test print</button>
@@ -378,7 +379,7 @@ async function loadPrinters(){
   $('prName').innerHTML='<option value="">No printer: save labels as files</option>'
     +`<option value="@tablet" ${d.selected==='@tablet'?'selected':''}>Phone/tablet Bluetooth printer (SubLink app)</option>`
     +d.printers.map(n=>`<option value="${esc(n)}" ${n===d.selected?'selected':''}>${esc(n)}</option>`).join('');
-  [$('prW').value,$('prH').value]=d.size;
+  [$('prW').value,$('prH').value]=d.size;$('prFlip').checked=!!d.flip;
   renderBt();
 }
 
@@ -413,7 +414,7 @@ if(BT){
 }
 $('prRefresh').onclick=loadPrinters;
 $('prSave').onclick=async()=>{
-  const r=await api('/api/printer',{name:$('prName').value,width:$('prW').value,height:$('prH').value});
+  const r=await api('/api/printer',{name:$('prName').value,width:$('prW').value,height:$('prH').value,flip:$('prFlip').checked});
   toast(r.error||'Printer saved');
 };
 $('prTest').onclick=async()=>{const r=await api('/api/testprint',{});toast(r.error||'Test label sent')};

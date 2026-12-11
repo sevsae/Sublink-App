@@ -112,6 +112,7 @@ class Core:
         self.tablet = TabletPrinter()  # a phone/tablet with a Bluetooth printer, via the SubLink app
         saved = self.store.get_config("printer", {})  # chosen in Setup; survives restarts
         self.label_size = tuple(saved.get("size", (50, 30)))
+        self.label_flip = bool(saved.get("flip"))  # printer feeds labels the other way: turn them round
         self.set_printer(saved.get("name") or printer or "")
         self.listener = None
         self.pairs, self.pairlock = {}, threading.Lock()  # tablet app asking to connect: id -> request
@@ -184,8 +185,9 @@ class Core:
         self.status["printer"] = "phone/tablet (Bluetooth)" if tablet else name or "dry-run"
         self.status.pop("printer_error", None)
 
-    def choose_printer(self, name, width, height):
-        """Setup tab: pick a Windows printer ('' = none) and the label size in mm; saved for next start."""
+    def choose_printer(self, name, width, height, flip=None):
+        """Setup tab: pick a printer ('' = none) and the label size in mm, and whether labels must be
+        turned round (flip; None = keep as is); saved for next start."""
         try:
             size = (int(width), int(height))
         except (TypeError, ValueError):
@@ -199,8 +201,10 @@ class Core:
             if name not in printing.list_printers():  # only printers Windows actually has
                 return {"error": "that printer isn't installed on this PC"}
         self.label_size = size
+        if flip is not None:
+            self.label_flip = bool(flip)
         self.set_printer(name)
-        self.store.set_config("printer", {"name": name, "size": list(size)})
+        self.store.set_config("printer", {"name": name, "size": list(size), "flip": self.label_flip})
         self.publish("status")
         return {"ok": True}
 
@@ -212,7 +216,7 @@ class Core:
         return s
 
     def _label(self, username, nickname, price, qty, seq, free=False):
-        return label(username, nickname, price, qty, seq, *self.label_size, free=free)
+        return label(username, nickname, price, qty, seq, *self.label_size, free=free, flip=self.label_flip)
 
     def _printed(self, seq, ok):
         if ok:
@@ -434,7 +438,8 @@ def make_handler(core, token):
                                   if job else {"use": True})
             if p == "/api/printers":
                 return self._json({"printers": printing.list_printers(), "can_print": printing.CAN_PRINT,
-                                   "selected": core.printer_name, "size": list(core.label_size)})
+                                   "selected": core.printer_name, "size": list(core.label_size),
+                                   "flip": core.label_flip})
             if p == "/api/export.csv":
                 buf = io.StringIO()
                 w = csv.writer(buf)
@@ -544,7 +549,7 @@ def make_handler(core, token):
                 core.publish()
                 r = {"ok": True, "saved_live_started": saved_at}  # so the screen can say which live was saved
             elif p == "/api/printer":
-                r = core.choose_printer(d.get("name", ""), d.get("width"), d.get("height"))
+                r = core.choose_printer(d.get("name", ""), d.get("width"), d.get("height"), d.get("flip"))
             elif p == "/api/testprint":
                 core.printq.submit(None, core._label("sublink_test", "Test print", 100, 1, 0))
                 r = {"ok": True}

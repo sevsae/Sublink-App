@@ -62,15 +62,31 @@ def plain_text(s):
 
 DOTS_PER_MM = 8  # 203 dpi, the resolution of nearly all thermal label printers
 FONTS = {"1": (8, 12), "2": (12, 20), "3": (16, 24), "4": (24, 32)}  # TSPL built-in fonts: dots per char (w, h)
-# Sizes each line may use, biggest first; a line takes the biggest one that fits the label.
-HANDLE_SIZES = [("3", 2, 2), ("4", 1, 2), ("4", 1, 1), ("3", 1, 1), ("2", 1, 1), ("1", 1, 1)]
-PRICE_SIZES = [("2", 2, 2), ("4", 1, 1), ("3", 1, 1), ("2", 1, 1), ("1", 1, 1)]  # always shorter than the name (see label)
-NICK_SIZES = [("3", 1, 1), ("2", 1, 1), ("1", 1, 1)]
-SEQ_SIZES = [("1", 1, 1)]
-MARGIN, GAP = 12, 8  # dots
-# One standard size per line: each line is sized for text this long, whatever the actual text is,
-# so every label looks the same. Only a longer @name steps down to fit; nicknames are cut at NICK_LEN.
-NAME_LEN, NICK_LEN, PRICE_LEN = 15, 20, 12  # e.g. "@mariaclara.ph", "Maria Clara Santos", "PHP 1,200 x2"
+MARGIN = 12      # dots left blank along every edge
+ROW_GAP = 10     # dots between the table's rows (name / nickname / price)
+NAME_MAX = 25    # "@" + the longest TikTok username (24 characters)
+NICK_LEN = 20    # nicknames are cut here
+PRICE_LEN = 14   # the longest money line, e.g. "PHP 49,500 x99"
+
+# The invisible table every label is printed in, each row centred:
+#
+#   @long.user.name.     <- row 1: the @name, bold; a long one goes on 2 lines
+#   _here_2024
+#   Nickname             <- row 2: the nickname, right under the name
+#
+#   PHP 450 x3           <- row 3: the price, bold, always on the bottom line
+#
+# Fonts per row, biggest style first: (name, nickname, price), each (font, x-mult, y-mult). A label
+# size uses the biggest style where a 25-character @name fits in 2 lines and all rows fit, so every
+# label of that size has exactly the same fonts and positions.
+STYLES = [
+    (("4", 2, 2), ("4", 1, 1), ("4", 1, 1)),
+    (("4", 1, 1), ("3", 1, 1), ("3", 1, 1)),
+    (("3", 1, 1), ("2", 1, 1), ("3", 1, 1)),
+    (("3", 1, 1), ("2", 1, 1), ("2", 1, 1)),
+    (("2", 1, 1), ("1", 1, 1), ("2", 1, 1)),
+    (("1", 1, 1), ("1", 1, 1), ("1", 1, 1)),
+]
 
 
 def _amount(price, qty, free=False):
@@ -78,30 +94,96 @@ def _amount(price, qty, free=False):
     return ("FREE" if free else f"PHP {price * qty:,.0f}" if price > 0 else "PHP ____") + (f" x{qty}" if qty > 1 else "")
 
 
-def _fit(text, sizes, width, design=0):
-    """(text, font, mx, my, w, h) at the biggest size where a `design`-long text (or the text, if
-    longer) fits; the smallest size trims if needed."""
-    n = max(len(text), design)
-    for f, mx, my in sizes:
-        cw, ch = FONTS[f][0] * mx, FONTS[f][1] * my
-        if n * cw <= width:
-            return text, f, mx, my, len(text) * cw, ch
-    f, mx, my = sizes[-1]
-    cw, ch = FONTS[f][0] * mx, FONTS[f][1] * my
-    text = text[:max(1, width // cw)]
-    return text, f, mx, my, len(text) * cw, ch
+def _cell(spec):
+    f, mx, my = spec
+    return FONTS[f][0] * mx, FONTS[f][1] * my  # (width, height) of one character in dots
 
 
-def label(username, nickname, price, qty, seq, width_mm=50, height_mm=30, free=False):
-    """TSPL for one label, always in the same standard style (see plain_text): the printer's own
-    font (crisp, tiny data). Only a nickname in another alphabet (Korean, Japanese...) is drawn
-    on the PC and sent as a picture, since the printer's font can't show it."""
+def _line_gap(char_h):
+    return max(4, char_h // 4)  # space between the 2 lines of a long @name
+
+
+TAG_PAD = 4  # dots of black bar above and below the price's digits
+
+
+def _table(width_mm, height_mm):
+    """(style, usable width, usable height) of the invisible table for this label size."""
+    w, h = width_mm * DOTS_PER_MM - 2 * MARGIN, height_mm * DOTS_PER_MM - 2 * MARGIN
+    for st in STYLES:
+        (nw, nh), (kw, kh), (pw, ph) = (_cell(s) for s in st)
+        rows_h = 2 * nh + _line_gap(nh) + ROW_GAP + kh + ROW_GAP + ph + 2 * TAG_PAD
+        if 2 * ((w - 1) // nw) >= NAME_MAX and rows_h <= h and PRICE_LEN * pw <= w - 1:
+            return st, w, h
+    return STYLES[-1], w, h  # shortcut: a label this small can't hold everything; pick a bigger size
+
+
+def _wrap(text, per_line):
+    """The @name in 1 line, or 2 if it's too long; a long name breaks after . _ or - when it can."""
+    if len(text) <= per_line:
+        return [text]
+    # the latest . _ - in line 1 that leaves a line 2 short enough; else a plain cut at the line's end
+    cut = max((i + 1 for i, c in enumerate(text[:per_line]) if c in "._-" and i > 0
+               and len(text) - (i + 1) <= per_line), default=per_line)
+    return [text[:cut], text[cut:cut + per_line]]
+
+
+def label(username, nickname, price, qty, seq=None, width_mm=50, height_mm=30, free=False, flip=False):
+    """TSPL for one label, always in the same table (see STYLES) and the printer's own font (crisp,
+    tiny data). Only a nickname in another alphabet (Korean, Japanese...) is drawn on the PC and sent
+    as a picture, since the printer's font can't show it. flip: print it the other way round, for a
+    printer that feeds labels upside down. (seq: the order number, not printed.)"""
     username, nickname = plain_text(username), plain_text(nickname)[:NICK_LEN].strip()
     if not (_plain(username) and _plain(nickname)):
-        pic = _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm, free)
+        pic = _bitmap_label(username, nickname, price, qty, width_mm, height_mm, free, flip)
         if pic is not None:
             return pic
-    return _text_label(username, nickname, price, qty, seq, width_mm, height_mm, free)
+    return _text_label(username, nickname, price, qty, width_mm, height_mm, free, flip)
+
+
+def _head(width_mm, height_mm, flip):
+    return [f"SIZE {width_mm} mm,{height_mm} mm", "GAP 2 mm,0 mm", f"DIRECTION {1 if flip else 0}", "CLS"]
+
+
+PRICE_FONTS = ("seguibl.ttf", "arialbd.ttf")  # Segoe UI Black (Windows 10/11), else Arial Bold
+
+
+def _price_tag(text, digits_h, max_w, filled=True):
+    """The price as its own little tag, in its own font: white heavy digits on a black rounded bar
+    (filled), or black digits in an outlined box (not filled: "PHP ____", so a price can be written
+    in). A 1-bit picture as wide as a whole number of bytes, or None without Pillow or the fonts."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return None
+    path = next((os.path.join(FONT_DIR, f) for f in PRICE_FONTS if os.path.exists(os.path.join(FONT_DIR, f))), None)
+    if path is None:
+        return None
+    text = text.replace("____", " " * 6)  # no price yet: open space in the box to write it in
+    px = int(digits_h * 1.3)  # these fonts' digits are ~0.72 em tall: fills the row
+    while True:
+        f = ImageFont.truetype(path, px)
+        pad = max(6, digits_h // 2)
+        tw = int(f.getlength(text)) + 2 * pad
+        if tw <= max_w or px <= 8:
+            break
+        px -= 1
+    th = digits_h + 2 * TAG_PAD
+    W = min((tw + 7) // 8 * 8, max_w // 8 * 8)
+    img = Image.new("L", (W, th), 255)
+    d = ImageDraw.Draw(img)
+    box = ((W - tw) // 2, 0, (W - tw) // 2 + tw - 1, th - 1)
+    if filled:
+        d.rounded_rectangle(box, radius=th // 3, fill=0)
+    else:
+        d.rounded_rectangle(box, radius=th // 3, outline=0, width=2)
+    d.text((W / 2, th / 2), text, font=f, fill=255 if filled else 0, anchor="mm")
+    return img.point(lambda v: 255 if v > 140 else 0).convert("1")
+
+
+def _bitmap_cmd(x, y, pic):
+    """TSPL BITMAP for a 1-bit picture. shortcut: assumes the common TSPL convention 0 bit = black
+    dot; if a printer prints it inverted, flip with ImageOps.invert before convert("1")."""
+    return f"BITMAP {x},{y},{pic.width // 8},{pic.height},0,".encode("ascii") + pic.tobytes()
 
 
 # ---- picture labels (accents, Korean/Japanese, emoji) ------------------------------------------
@@ -136,9 +218,9 @@ def _runs(text, bold):
     return out
 
 
-def _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm, free=False):
-    """The same layout as _text_label (bold name biggest, centred, shrunk to fit), drawn as a
-    1-bit picture and sent with TSPL BITMAP. Returns None if Pillow or the fonts are missing."""
+def _bitmap_label(username, nickname, price, qty, width_mm, height_mm, free=False, flip=False):
+    """The same table as _text_label, drawn as a 1-bit picture (Windows fonts, for alphabets the
+    printer's font lacks) and sent with TSPL BITMAP. None if Pillow or the fonts are missing."""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
@@ -153,92 +235,90 @@ def _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm, free
             cache[key, px] = ImageFont.truetype(path, px)
         return cache[key, px]
 
-    w, h = width_mm * DOTS_PER_MM, height_mm * DOTS_PER_MM
     try:
         font("latin", 10)
     except OSError:
         return None
-    amount = _amount(price, qty, free)
-    # (text, bold, biggest px, smallest px, standard length: see NAME_LEN)
-    rows = [("@" + (username or "")[:24], True, 48, 14, NAME_LEN)]
-    if (nickname or "").strip():
-        rows.append((nickname, False, 26, 12, NICK_LEN))
-    rows += [(amount, True, 40, 12, PRICE_LEN), (f"#{seq}", False, 14, 12, 0)]
+    W, H = width_mm * DOTS_PER_MM, height_mm * DOTS_PER_MM
+    st, w, _ = _table(width_mm, height_mm)
+    (_, nh), (_, kh), (_, ph) = (_cell(s) for s in st)
 
     def width(text, bold, px):
         return sum(font(k, px).getlength(t) for t, k in _runs(text, bold))
 
-    def fit(text, bold, top, low, design):  # biggest size up to `top` where a standard-length text fits
-        px = top
-        while px > low and max(width(text, bold, px), width("n" * design, bold, px)) > w - 2 * MARGIN:
-            px -= 1
-        return px
+    def fit(text, bold, px):  # cut to the column width
+        while text and width(text, bold, px) > w:
+            text = text[:-1]
+        return text
 
-    caps = [r[2] for r in rows]
-    while True:
-        sizes = [fit(rows[0][0], True, caps[0], rows[0][3], rows[0][4])]
-        for (t, b, top, low, design), cap in zip(rows[1:], caps[1:]):
-            sizes.append(fit(t, b, max(low, min(cap, sizes[0] - 6)), low, design))  # the name stays the biggest
-        heights = [int(px * 1.25) for px in sizes]
-        total = sum(heights) + GAP * (len(rows) - 1)
-        if total <= h - 2 * MARGIN or all(c <= r[3] for c, r in zip(caps, rows)):
-            break
-        k = max(range(len(rows)), key=lambda k: sizes[k])  # too tall: shrink the biggest line
-        caps[k] = max(rows[k][3], sizes[k] - 2)
-
-    img = Image.new("L", (w, h), 255)
+    name = "@" + (username or "")[:24]
+    lines = [name] if width(name, True, nh) <= w else [fit(name, True, nh)]
+    if lines[0] != name:  # 2 lines, like the printer-font labels
+        lines.append(fit(name[len(lines[0]):], True, nh))
+    img = Image.new("L", (W, H), 255)
     draw = ImageDraw.Draw(img)
-    y = max(0, (h - total) // 2)
-    for (text, bold, _, _, _), px, lh in zip(rows, sizes, heights):
-        x = (w - width(text, bold, px)) / 2
-        base = y + int(px * 1.0)  # baseline
+
+    def put(text, bold, px, y):  # one row, centred across the label
+        x = (W - width(text, bold, px)) / 2
         for piece, key in _runs(text, bold):
-            draw.text((x, base), piece, font=font(key, px), fill=0, anchor="ls")
+            draw.text((x, y), piece, font=font(key, px), fill=0, anchor="lt")
             x += font(key, px).getlength(piece)
-        y += lh + GAP
-    pic = img.point(lambda v: 255 if v > 140 else 0).convert("1")  # sharp black & white, no grey
-    bytes_per_row = (w + 7) // 8
-    # shortcut: assumes the common TSPL convention 0 bit = black dot; if a printer prints it inverted,
-    # flip with ImageOps.invert before convert("1")
-    head = "\r\n".join([f"SIZE {width_mm} mm,{height_mm} mm", "GAP 2 mm,0 mm", "DIRECTION 1", "CLS",
-                        f"BITMAP 0,0,{bytes_per_row},{h},0,"]).encode("ascii")
-    return head + pic.tobytes() + b"\r\nPRINT 1,1\r\n"
 
-
-def _text_label(username, nickname, price, qty, seq, width_mm=50, height_mm=30, free=False):
-    """TSPL for one label: every line centred, each shrunk just enough to fit the label's width,
-    and the whole block shrunk further and centred vertically if the label is short."""
-    w, h = width_mm * DOTS_PER_MM, height_mm * DOTS_PER_MM
+    y = MARGIN
+    for line in lines:
+        put(line, True, nh, y)
+        y += nh + _line_gap(nh)
+    y += ROW_GAP - _line_gap(nh)
+    if nickname:
+        put(fit(nickname, False, kh), False, kh, y)
     amount = _amount(price, qty, free)
-    rows = [("@" + _ascii(username, 24), HANDLE_SIZES, NAME_LEN)]
-    if nickname and _ascii(nickname, NICK_LEN).strip():
-        rows.append((_ascii(nickname, NICK_LEN), NICK_SIZES, NICK_LEN))
-    rows += [(_ascii(amount, 20), PRICE_SIZES, PRICE_LEN), (f"#{seq}", SEQ_SIZES, 0)]
-    start = [0] * len(rows)  # how many sizes each row has stepped down
-    while True:
-        fitted = [_fit(rows[0][0], rows[0][1][start[0]:], w - 2 * MARGIN - 1, NAME_LEN)]  # -1: the bold copy
-        name_h = fitted[0][5]
-        for (t, s, design), i in zip(rows[1:], start[1:]):
-            smaller = [z for z in s[i:] if FONTS[z[0]][1] * z[2] < name_h] or s[-1:]  # the name stays the biggest
-            fitted.append(_fit(t, smaller, w - 2 * MARGIN, design))
-        total = sum(r[5] for r in fitted) + GAP * (len(fitted) - 1)
-        if total <= h - 2 * MARGIN:
-            break
-        # too tall: shrink the tallest row that still has a smaller size left
-        shrinkable = [k for k, (t, s, _) in enumerate(rows) if start[k] < len(s) - 1]
-        if not shrinkable:
-            break  # shortcut: on a tiny label the smallest font may still overflow; pick a bigger label size
-        k = max(shrinkable, key=lambda k: fitted[k][5])
-        start[k] += 1
-    y = max(0, (h - total) // 2)
-    out = [f"SIZE {width_mm} mm,{height_mm} mm", "GAP 2 mm,0 mm", "DIRECTION 1", "CLS"]
-    for k, (text, f, mx, my, tw, th) in enumerate(fitted):
-        x = (w - tw) // 2
-        out.append(f'TEXT {x},{y},"{f}",0,{mx},{my},"{text}"')
-        if k == 0:  # the name again, 1 dot to the right: built-in fonts have no bold, this fakes it
-            out.append(f'TEXT {x + 1},{y},"{f}",0,{mx},{my},"{text}"')
-        y += th + GAP
-    return "\r\n".join(out + ["PRINT 1,1", ""]).encode("ascii")
+    tag = _price_tag(amount, ph, w, filled=price > 0 or free)
+    if tag:
+        img.paste(tag.convert("L"), ((W - tag.width) // 2, H - MARGIN - tag.height))
+    else:
+        put(fit(amount, True, ph), True, ph, H - MARGIN - ph)
+    pic = img.point(lambda v: 255 if v > 140 else 0).convert("1")  # sharp black & white, no grey
+    if pic.width % 8:
+        pic = pic.crop((0, 0, (pic.width + 7) // 8 * 8, pic.height))  # whole bytes per row (pads white)
+    head = "\r\n".join(_head(width_mm, height_mm, flip)).encode("ascii") + b"\r\n"
+    return head + _bitmap_cmd(0, 0, pic) + b"\r\nPRINT 1,1\r\n"
+
+
+def _text_label(username, nickname, price, qty, width_mm=50, height_mm=30, free=False, flip=False):
+    """TSPL for one label in the invisible table (see STYLES), every row centred: the @name on top (2 lines
+    if long), the nickname under it, the price on the bottom line."""
+    H = height_mm * DOTS_PER_MM
+    st, w, _ = _table(width_mm, height_mm)
+    (name_f, nick_f, price_f) = st
+    (nw, nh), (kw, kh), (pw, ph) = (_cell(s) for s in st)
+    out = _head(width_mm, height_mm, flip)
+
+    W = width_mm * DOTS_PER_MM
+
+    def text(spec, y, s, bold=False):  # one row, centred across the label
+        f, mx, my = spec
+        x = (W - len(s) * _cell(spec)[0] - (1 if bold else 0)) // 2
+        out.append(f'TEXT {x},{y},"{f}",0,{mx},{my},"{s}"')
+        if bold:  # the same text 1 dot to the right: built-in fonts have no bold, this fakes it
+            out.append(f'TEXT {x + 1},{y},"{f}",0,{mx},{my},"{s}"')
+
+    y = MARGIN
+    for line in _wrap("@" + _ascii(username, 24), (w - 1) // nw):
+        text(name_f, y, line, bold=True)
+        y += nh + _line_gap(nh)
+    y += ROW_GAP - _line_gap(nh)
+    nick = _ascii(nickname, min(NICK_LEN, w // kw)).strip() if nickname else ""
+    if nick:
+        text(nick_f, y, nick)
+    amount = _ascii(_amount(price, qty, free), (w - 1) // pw)
+    tag = _price_tag(amount, ph, w, filled=price > 0 or free)  # the price: its own font, as a tag
+    parts = [s.encode("ascii") for s in out]
+    if tag:
+        parts.append(_bitmap_cmd((W - tag.width) // 2, H - MARGIN - tag.height, tag))
+    else:  # no Pillow / fonts: the printer's font, bold
+        text(price_f, H - MARGIN - ph, amount, bold=True)
+        parts += [s.encode("ascii") for s in out[len(parts):]]
+    return b"\r\n".join(parts + [b"PRINT 1,1", b""])
 
 
 class DryRun:
