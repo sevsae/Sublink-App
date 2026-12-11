@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6f2dbd">
+<title>SubLink</title>
+<style>
+/* Purple fan-inspired theme. No band name, logo or photos: those are trademarks/copyright. */
+:root{--bg:#f7f3fc;--card:#fff;--fg:#1d1428;--mut:#6c5f7d;--line:#e6dcf3;--acc:#6f2dbd;--acc-fg:#fff;--bad:#b3261e;--warn:#9a6700;--chip:#f0e7fb}
+@media(prefers-color-scheme:dark){:root{--bg:#120c1a;--card:#1c1428;--fg:#efe8f7;--mut:#a597b8;--line:#2f2440;--acc:#c49bff;--acc-fg:#1a0f29;--bad:#ff8a80;--warn:#f2c14e;--chip:#2a1d3d}}*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+a{color:var(--acc)}
+/* Poster mode: a fixed poster layer behind everything (works on iPhone, unlike background-attachment:fixed),
+   a black veil so it never fights the text, and the poster's own palette (black, star red, white) with
+   frosted-glass panels. Always dark: the poster is dark, a light theme over it would clash. */
+html.bg-on{--bg:#0a0a0b;--card:rgba(16,16,18,.55);--fg:#f4f4f5;--mut:#b4b4ba;--line:rgba(255,255,255,.14);
+  --acc:#d3212f;--acc-fg:#fff;--bad:#ff6b6b;--warn:#f2c14e;--chip:rgba(211,33,47,.22);color-scheme:dark;background:#000}
+html.bg-on body{background:transparent}
+html.bg-on body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(rgba(0,0,0,.58),rgba(0,0,0,.58)),url(/bg.jpg) center/contain no-repeat,#000}
+@media (min-aspect-ratio:1/1){ /* landscape screens (PC, tablet sideways): the wide photo, filling the screen */
+  html.bg-on body::before{background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.6)),url(/bg-wide.jpg) center/cover no-repeat,#000}}
+html.bg-on header{background:rgba(8,8,10,.6);border-bottom-color:var(--line)}
+html.bg-on header,html.bg-on .panel,html.bg-on .card,html.bg-on table.mt,html.bg-on .note,html.bg-on .tabs a[aria-current="page"]{
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
+html.bg-on .panel,html.bg-on .card{box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 10px 30px rgba(0,0,0,.35)}
+html.bg-on .note{background:rgba(16,16,18,.82)}
+html.bg-on .card.bl{border-color:var(--bad)}
+html.bg-on h1{letter-spacing:.02em;text-transform:uppercase}
+button{cursor:pointer;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+button.p{background:var(--acc);color:var(--acc-fg);border-color:var(--acc);font-weight:600}
+button.ghost{border-color:transparent;background:transparent;color:var(--mut)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);width:100%}
+header{position:sticky;top:0;z-index:5;background:var(--bg);background:linear-gradient(90deg,color-mix(in srgb,var(--acc) 16%,var(--bg)),var(--bg));border-bottom:1px solid var(--line);padding:10px 16px calc(10px) ;padding-top:max(10px,env(safe-area-inset-top))}
+.wrap{max-width:1100px;margin:0 auto}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}
+.stats{display:flex;gap:16px;font-size:14px;color:var(--mut)}.stats b{color:var(--fg);font-size:16px}
+.dots{display:flex;gap:12px;font-size:13px;color:var(--mut);flex-wrap:wrap}
+.dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--mut);vertical-align:middle}
+.dot.ok::before{background:var(--acc)}.dot.bad::before{background:var(--bad)}.dot.wait::before{background:var(--warn)}
+main{padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.grid{display:grid;gap:16px;grid-template-columns:1fr}
+@media(min-width:900px){.grid{grid-template-columns:360px 1fr;align-items:start}.side{position:sticky;top:84px}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:16px}
+.panel h2{font-size:14px;margin:0 0 10px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-width:calc(64px*var(--cs,1));font-weight:600;font-size:calc(16px*var(--cs,1));padding:0 calc(14px*var(--cs,1));
+  min-height:max(44px,calc(44px*var(--cs,1)))} /* never below 44px tall: still easy to tap */
+.chips{gap:calc(8px*var(--cs,1))}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.ph h2{margin:0}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:32px;min-width:36px;padding:0 8px;font-size:13px;border:0;border-radius:0;background:transparent;color:var(--mut)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--acc);color:var(--acc-fg);font-weight:600}
+details.manual{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+details.manual summary{color:var(--fg);list-style:none}
+details.manual summary::-webkit-details-marker{display:none}
+details.manual summary::after{content:"▾";margin-left:auto;color:var(--mut);transition:transform .2s}
+details.manual[open] summary::after{transform:rotate(180deg)}
+details.manual .mine{margin-top:4px}
+.chip.on{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}
+.tabs{display:flex;gap:4px;margin-top:10px;overflow-x:auto}
+.tabs a{padding:10px 14px;border-radius:10px 10px 0 0;color:var(--mut);text-decoration:none;font-weight:600;white-space:nowrap;min-height:44px;display:flex;align-items:center}
+.tabs a[aria-current="page"]{color:var(--fg);background:var(--card);box-shadow:inset 0 -3px 0 var(--acc)}
+.tabs a:focus-visible{outline:3px solid var(--acc)}
+[hidden]{display:none!important}
+.link{background:none;border:0;color:var(--acc);text-decoration:underline;padding:0;min-height:auto;font-size:14px}
+.plist{list-style:none;margin:0;padding:0;max-width:560px}
+.plist li{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.plist li .n{width:28px;color:var(--mut);font-size:13px;text-align:right}
+.plist input{flex:1;min-width:0;max-width:160px}
+.plist button{min-width:44px;padding:0 10px;flex:none}
+table.mt{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14px}
+.mt th,.mt td{padding:8px 10px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+.mt th{color:var(--mut);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;border-top:0}
+dialog.ask{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--fg);padding:20px;width:min(420px,calc(100vw - 32px));
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+html.bg-on dialog.ask{background:rgba(20,20,22,.92)}
+dialog.ask::backdrop{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+dialog.ask h2{font-size:18px;margin:0 0 8px;color:var(--fg);text-transform:none;letter-spacing:0}
+dialog.ask p{margin:0 0 18px;color:var(--mut);font-size:15px}
+dialog.ask .row{justify-content:flex-end;flex-wrap:wrap}
+button.danger{background:#c62828;border-color:#c62828;color:#fff;font-weight:600}
+.mt td.num,.mt th.num{text-align:right;white-space:nowrap} /* headers line up with their numbers */
+.mt tr.off td{color:var(--mut);text-decoration:line-through}
+.mt tr.off td.st{text-decoration:none}
+.mt td.act{white-space:nowrap}.mt td.act button{min-height:36px;padding:0 10px;font-size:13px}
+.mt input{width:84px;min-height:36px}
+.sum{color:var(--mut);font-size:14px;align-self:center}
+select{font:inherit;color:inherit;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+@media(max-width:700px){ /* table becomes stacked cards on phones */
+  .mt,.mt tbody,.mt tr,.mt td{display:block;width:100%}.mt thead{display:none}
+  .mt{border:0;background:transparent}
+  .mt tr{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;padding:6px 0}
+  .mt td{border:0;padding:3px 12px;text-align:left!important}
+  .mt td[data-l]::before{content:attr(data-l)": ";color:var(--mut)}
+}
+.row{display:flex;gap:8px;align-items:center}
+.qty{display:flex;align-items:center;gap:6px}.qty b{min-width:28px;text-align:center;font-size:18px}
+.qty button{width:44px;padding:0;font-size:20px}
+.mine{display:flex;gap:8px;margin-top:12px}
+.mine input{font-size:18px}
+.mine button,#addPreset{white-space:nowrap}
+.hint{font-size:13px;color:var(--mut);margin:8px 0 0}
+.toolbar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.toolbar input{flex:1;min-width:160px}
+.cards{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.card.bl{border-color:var(--bad)}
+.card.new{animation:flash 1.2s ease-out}
+@keyframes flash{from{box-shadow:0 0 0 3px var(--acc)}to{box-shadow:0 0 0 0 transparent}}
+@media(prefers-reduced-motion:reduce){.card.new{animation:none}}
+.ch{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ch .u{font-weight:700;word-break:break-all}.ch .t{font-weight:700;font-size:18px;white-space:nowrap}
+.nick{color:var(--mut);font-size:13px}
+.items{list-style:none;margin:8px 0 0;padding:0}
+.items li{display:flex;align-items:center;gap:6px;padding:4px 0;border-top:1px solid var(--line);font-size:14px}
+.items li>span{flex:1}
+.items button{min-height:36px;padding:0 10px;font-size:13px}
+.items li.ed{flex-wrap:wrap}.items li.ed label{display:flex;align-items:center;gap:4px}
+.items li.ed input{width:84px;min-height:36px}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--chip)}
+.tag.bad{color:var(--bad);background:transparent;border:1px solid var(--bad)}
+.cardfoot{display:flex;justify-content:flex-end;margin-top:6px}
+.empty{color:var(--mut);text-align:center;padding:40px 0}
+.banner{background:var(--bad);color:#fff;padding:8px 16px;text-align:center;font-size:14px;display:none}
+.toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:10;max-width:calc(100vw - 32px)}
+.toast button{min-height:36px;background:transparent;color:var(--bg);border-color:var(--bg)}
+.notes{position:fixed;top:max(12px,env(safe-area-inset-top));right:16px;z-index:11;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 32px));pointer-events:none}
+.note{pointer-events:auto;background:var(--card);color:var(--fg);border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:12px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer;animation:slidein .25s ease-out;text-align:left;width:100%;min-height:auto;font:inherit}
+.note b{display:block;font-size:13px;color:var(--acc)}
+.note .who{font-weight:700;word-break:break-all}.note .nk{color:var(--mut);font-size:13px}
+.note .amt{float:right;font-weight:700}
+.note.warn{border-left-color:var(--warn)}
+@keyframes slidein{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.note{animation:none}}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+label.ck{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:8px 0}
+label.ck input{width:20px;min-height:20px;margin-top:2px}
+.setup{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));align-items:start}
+.setup .panel{margin-bottom:0}
+.switch{display:inline-flex;align-items:center;gap:12px;border:0;background:none;padding:0;min-height:48px;font-size:16px;color:var(--fg)}
+.switch .track{width:56px;height:32px;border-radius:99px;background:var(--line);border:1px solid var(--line);position:relative;transition:background .2s}
+.switch .knob{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:left .2s}
+.switch[aria-checked="true"] .track{background:var(--acc);border-color:var(--acc)}
+.switch[aria-checked="true"] .knob{left:27px}
+.switch[aria-checked="true"] #ttState{color:var(--acc)}
+.switch[aria-busy="true"]{opacity:.6}
+#h[readonly]{border-style:dashed;color:var(--mut);cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.switch .track,.switch .knob{transition:none}}
+.kbd{display:none}@media(hover:hover) and (pointer:fine){.kbd{display:block}}
+</style></head>
+<body>
+<div class="banner" id="offline" role="alert">Connection to the PC lost. Retrying… Mines you add will fail until it is back.</div>
+<div class="banner" id="noauth" role="alert">This link has an old or missing access key. Open the link shown in the SubLink window on the PC.</div>
+<header><div class="wrap top">
+  <h1>SubLink</h1>
+  <div class="stats" aria-live="polite"><span>Buyers <b id="sBuyers">0</b></span><span>Items <b id="sItems">0</b></span><span>Total <b id="sTotal">₱0</b></span></div>
+  <div class="dots"><span class="dot" id="dConn">Link</span><span class="dot" id="dPrint">Printer</span><span class="dot" id="dTT">TikTok</span></div>
+</div>
+<nav class="wrap tabs" aria-label="Sections">
+  <a href="#live" data-tab="live">Live</a>
+  <a href="#mines" data-tab="mines">All mines</a>
+  <a href="#prices" data-tab="prices">Prices</a>
+  <a href="#setup" data-tab="setup">Setup</a>
+</nav></header>
+
+<main class="wrap"><div class="grid" id="vLive">
+<section class="side">
+  <div class="panel">
+    <div class="ph">
+      <h2>Price</h2>
+      <div class="seg" id="chipSize" role="group" aria-label="Price button size">
+        <button data-sz="s" aria-label="Small buttons">S</button><button data-sz="m" aria-label="Medium buttons">M</button><button data-sz="l" aria-label="Large buttons">L</button><button data-sz="xl" aria-label="Extra large buttons">XL</button>
+      </div>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="Price presets"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="custom" type="number" inputmode="decimal" min="1" placeholder="Other price ₱" aria-label="One-time price">
+      <button id="useCustom">Use</button>
+    </div>
+    <p class="hint">To add or change price buttons, open the <a href="#prices">Prices</a> tab.</p>
+    <div class="row" style="margin-top:10px;justify-content:space-between">
+      <span>Quantity</span>
+      <div class="qty"><button id="qm" aria-label="Less">−</button><b id="qv">1</b><button id="qp" aria-label="More">+</button></div>
+    </div>
+    <p class="hint" id="cur">Pick a price first.</p>
+    <details id="manualAdd" class="manual">
+      <summary>➕ Add a buyer by hand</summary>
+      <form class="mine" id="mineForm">
+        <input id="u" placeholder="@buyer" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buyer handle">
+        <button class="p" type="submit">Mine</button>
+      </form>
+      <p class="hint">For buyers auto-capture missed. Uses the price and quantity above.</p>
+    </details>
+    <p class="hint kbd">Keys: <b>1–9</b> pick price · <b>/</b> buyer box · <b>Enter</b> mine + print · <b>Ctrl+Z</b> undo last</p>
+  </div>
+
+</section>
+
+<section>
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Search buyer…" aria-label="Search buyers">
+    <button id="fUnp" aria-pressed="false">Unprinted only</button>
+  </div>
+  <div class="cards" id="board"></div>
+</section>
+</div>
+
+<section id="vMines" hidden>
+  <div class="toolbar">
+    <select id="mlive" aria-label="Which live" style="flex:1 1 100%"><option value="">This live (now)</option></select>
+    <input id="mq" type="search" placeholder="Search buyer…" aria-label="Search mines">
+    <select id="mf" aria-label="Show">
+      <option value="active">Active</option>
+      <option value="unprinted">Not printed</option>
+      <option value="all">All, incl. cancelled &amp; edited</option>
+    </select>
+    <span class="sum" id="msum"></span>
+    <button id="mexport">⬇ Export this live</button>
+  </div>
+  <p class="hint" id="mpast" hidden style="margin:-4px 0 10px">Saved live: you can look and export, but not change it.</p>
+  <div id="mines"></div>
+</section>
+
+<section id="vPrices" hidden>
+  <div class="panel" style="max-width:640px">
+    <h2>Price buttons</h2>
+    <p class="hint" style="margin:0 0 10px">These are the buttons on every phone and PC. Every change is saved and shows on all devices right away. Keys 1–9 on the PC follow this order.</p>
+    <ul class="plist" id="plist"></ul>
+    <div class="row" style="margin-top:12px;max-width:560px">
+      <input id="newPrice" type="number" inputmode="decimal" min="1" placeholder="New price ₱" aria-label="New price">
+      <button class="p" id="addPrice">Add</button>
+    </div>
+  </div>
+</section>
+
+<section id="vSetup" class="setup" hidden>
+  <div class="panel">
+    <h2>TikTok auto-capture</h2>
+    <p class="hint" style="margin:0 0 8px">Connection: <b id="ttStatus">off</b></p>
+    <p class="hint">Reads pinned comments from your live using just your @handle. No TikTok login needed. If it ever stops, typing buyers on the Live tab always works.</p>
+    <p class="hint">Turn it on once: it then stays on, also after SubLink or the PC restarts, and connects by itself as soon as you go live.</p>
+    <input id="h" placeholder="your TikTok @handle" autocapitalize="off" spellcheck="false" aria-label="Your TikTok handle" aria-describedby="hLock" style="margin:8px 0">
+    <p class="hint" id="hLock" hidden style="margin:-4px 0 8px">🔒 Locked while auto-capture is on. Turn it off to change the handle.</p>
+    <button class="switch" id="ttSwitch" role="switch" aria-checked="false" aria-describedby="ttStatus">
+      <span class="track" aria-hidden="true"><span class="knob"></span></span>
+      <span class="lbl">Auto-capture <b id="ttState">OFF</b></span>
+    </button>
+  </div>
+
+  <div class="panel">
+    <h2>Connect a phone</h2>
+    <p class="hint" id="phoneOff" style="margin:0">Phone access is off, or the PC isn't on Wi-Fi yet.</p>
+    <div id="phoneOn" hidden>
+      <label class="hint" for="phoneUrl">Phone link (iPhone and Android)</label>
+      <div class="row" style="margin:4px 0 0"><input id="phoneUrl" readonly><button class="copy" data-copy="phoneUrl">Copy</button></div>
+      <ol class="hint" style="padding-left:18px;margin:10px 0 0">
+        <li>Send the link to the phone. It must be on the same Wi-Fi as this PC.</li>
+        <li><b>iPhone:</b> Safari, Share ⎙ → <b>Add to Home Screen</b>. <b>Android:</b> Chrome, ⋮ → <b>Add to Home screen</b>. The SubLink icon then opens it like an app.</li>
+      </ol>
+      <p class="hint">This link uses the PC's name, so it keeps working after the PC restarts. Only share it with your team: anyone on your Wi-Fi with the link can use SubLink.</p>
+      <div id="phoneIpBox" hidden>
+        <label class="hint" for="phoneUrlIp">Backup link, only if the phone can't open the one above (older Android). It changes when the PC restarts.</label>
+        <div class="row" style="margin:4px 0 0"><input id="phoneUrlIp" readonly><button class="copy" data-copy="phoneUrlIp">Copy</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Live session</h2>
+    <div class="row" style="flex-wrap:wrap">
+      <button id="export">⬇ Export CSV</button>
+      <button id="newLive">Start new live</button>
+    </div>
+    <p class="hint">Starting a new live clears the board. The old live stays in the database.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Printer</h2>
+    <p class="hint" style="margin:0 0 8px">Printing now: <b id="prNow">…</b></p>
+    <p class="hint" id="prMissing" hidden style="color:var(--warn)">Printer support isn't installed on this PC yet, so labels are saved as files. It comes with the SubLink installer.</p>
+    <label class="hint" for="prName">Label printer</label>
+    <div class="row" style="margin:4px 0 10px">
+      <select id="prName" style="flex:1;min-width:0"></select>
+      <button id="prRefresh" aria-label="Look for printers again">↻</button>
+    </div>
+    <span class="hint">Label size (mm)</span>
+    <div class="row" style="margin:4px 0 10px">
+      <input id="prW" type="number" inputmode="numeric" min="25" max="120" aria-label="Label width in mm" style="max-width:90px">
+      <span>×</span>
+      <input id="prH" type="number" inputmode="numeric" min="15" max="120" aria-label="Label height in mm" style="max-width:90px">
+      <span class="hint" style="margin:0">width × height</span>
+    </div>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="p" id="prSave">Save printer</button>
+      <button id="prTest">Test print</button>
+    </div>
+    <p class="hint">Plug the printer in and install its Windows driver first. Labels print from this PC, including ones made on the phone.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Look</h2>
+    <label class="ck"><input type="checkbox" id="bgToggle"> Show poster background on this device</label>
+  </div>
+</section>
+</main>
+
+<dialog class="ask" id="ask" aria-labelledby="askT" aria-describedby="askB">
+  <h2 id="askT"></h2>
+  <p id="askB"></p>
+  <div class="row"><button type="button" id="askNo"></button><button type="button" id="askYes" class="danger"></button></div>
+</dialog>
+<div class="notes" id="notes" role="status" aria-live="polite" aria-label="New miners"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
+
+<script>
+// Token: read once from the link, then hide it from the address bar (screenshots, shoulder-surfing).
+const qs=new URLSearchParams(location.search);
+let T=qs.get('t')||'';
+// Kept per device (not per tab) so an Android home-screen icon, which opens without the key, still works.
+try{ if(T) localStorage.setItem('t',T); else T=localStorage.getItem('t')||''; }catch(e){}
+if(qs.has('t')) history.replaceState(null,'',location.pathname+location.hash);
+
+const $=id=>document.getElementById(id);
+
+// Poster background: on by default, switchable per device (a seller may want a plain screen mid-live).
+let bgOn=true;try{bgOn=localStorage.getItem('bg')!=='off'}catch(e){}
+document.documentElement.classList.toggle('bg-on',bgOn);$('bgToggle').checked=bgOn;
+// ---- Printer (Setup tab) ----
+async function loadPrinters(){
+  $('prName').innerHTML='<option>Looking for printers…</option>';
+  const d=await api('/api/printers');if(d.error)return;
+  $('prMissing').hidden=d.can_print;
+  $('prName').innerHTML='<option value="">No printer: save labels as files</option>'
+    +d.printers.map(n=>`<option value="${esc(n)}" ${n===d.selected?'selected':''}>${esc(n)}</option>`).join('');
+  [$('prW').value,$('prH').value]=d.size;
+}
+$('prRefresh').onclick=loadPrinters;
+$('prSave').onclick=async()=>{
+  const r=await api('/api/printer',{name:$('prName').value,width:$('prW').value,height:$('prH').value});
+  toast(r.error||'Printer saved');
+};
+$('prTest').onclick=async()=>{const r=await api('/api/testprint',{});toast(r.error||'Test label sent')};
+document.querySelectorAll('button.copy').forEach(b=>b.onclick=async()=>{
+  const i=$(b.dataset.copy);
+  try{await navigator.clipboard.writeText(i.value)}catch(e){i.select();document.execCommand('copy')} // clipboard API needs https/localhost
+  toast('Phone link copied');
+});
+$('bgToggle').onchange=e=>{bgOn=e.target.checked;document.documentElement.classList.toggle('bg-on',bgOn);
+  try{localStorage.setItem('bg',bgOn?'on':'off')}catch(err){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const peso=n=>'₱'+Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+async function api(p,b){
+  try{
+    const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Token':T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+    return await r.json();
+  }catch(e){return {error:'offline'}}
+}
+
+let state={board:[],price:0,qty:1,status:{}}, lastSeq=0, onlyUnp=false, undoSeq=null, toastTimer=null;
+
+// Price buttons live on the PC and are shared by every device; they change only in the Prices tab,
+// so a mis-tap during a live can never delete one.
+let presets=[];
+
+function renderChips(){
+  $('chips').innerHTML=presets.map(p=>`<button class="chip ${+state.price===+p?'on':''}" data-p="${p}" aria-pressed="${+state.price===+p}">${peso(p)}</button>`).join('')
+    ||'<p class="hint" style="margin:0">No price buttons yet. Add them in the <a href="#prices">Prices</a> tab.</p>';
+}
+async function setPrice(price,qty=state.qty){
+  if(!(price>0))return;
+  const r=await api('/api/price',{price,qty});
+  if(r.error)return toast(r.error);
+  state.price=+price;state.qty=+qty;renderTop();renderBoard();
+}
+$('chips').onclick=e=>{const b=e.target.closest('[data-p]');if(b)setPrice(+b.dataset.p)};
+
+// Per-device preferences: price button size, and whether "Add a buyer by hand" is open.
+const CHIP_SCALE={s:.85,m:1,l:1.3,xl:1.6};
+function setChipSize(sz){
+  if(!CHIP_SCALE[sz])sz='m';
+  $('chips').style.setProperty('--cs',CHIP_SCALE[sz]);
+  $('chipSize').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sz===sz));
+  try{localStorage.setItem('chipSize',sz)}catch(e){}
+}
+$('chipSize').onclick=e=>{const b=e.target.closest('[data-sz]');if(b)setChipSize(b.dataset.sz)};
+let _sz='m';try{_sz=localStorage.getItem('chipSize')||'m'}catch(e){}
+setChipSize(_sz);
+try{$('manualAdd').open=localStorage.getItem('manualAdd')==='open'}catch(e){}
+$('manualAdd').ontoggle=()=>{try{localStorage.setItem('manualAdd',$('manualAdd').open?'open':'closed')}catch(e){}
+  if($('manualAdd').open&&matchMedia('(hover:hover)').matches)$('u').focus()};
+function useCustom(){const v=+$('custom').value;if(v>0){setPrice(v);$('custom').value=''}else toast('Type a price first')}
+$('useCustom').onclick=useCustom;
+$('custom').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();useCustom()}};
+
+// ---- Prices tab: every change is saved on the PC at once and shows on all devices ----------
+function renderPrices(){
+  const list=presets;
+  $('plist').innerHTML=list.map((p,i)=>`<li>
+    <span class="n">${i<9?i+1:''}</span>
+    <input type="number" inputmode="decimal" min="1" value="${esc(p)}" data-pi="${i}" aria-label="Price ${i+1}">
+    <button data-pa="up" data-pi="${i}" aria-label="Move ${peso(p)} up" ${i?'':'disabled'}>↑</button>
+    <button data-pa="down" data-pi="${i}" aria-label="Move ${peso(p)} down" ${i<list.length-1?'':'disabled'}>↓</button>
+    <button class="ghost" data-pa="del" data-pi="${i}" aria-label="Remove ${peso(p)}">Remove</button></li>`).join('')
+    ||'<li><span class="hint">No prices. Add one below.</span></li>';
+}
+// In-app confirmation pop-up (replaces the browser's plain confirm box). Resolves true only on the
+// red button; Esc, tapping outside, or the other button = no. The safe button gets the focus.
+// Answers come straight from the buttons (not the dialog's close event, which didn't fire reliably).
+let askDone=null;
+function ask(title,body,yes,no='Keep it'){
+  const d=$('ask');
+  if(askDone)askDone(false); // a pop-up already open counts as "no"
+  $('askT').textContent=title;$('askB').textContent=body;$('askYes').textContent=yes;$('askNo').textContent=no;
+  return new Promise(res=>{
+    askDone=v=>{askDone=null;if(d.open)d.close();res(v)};
+    d.showModal();$('askNo').focus();
+  });
+}
+$('askYes').onclick=()=>askDone&&askDone(true);
+$('askNo').onclick=()=>askDone&&askDone(false);
+$('ask').oncancel=e=>{e.preventDefault();askDone&&askDone(false)};             // Esc = no
+$('ask').onclick=e=>{if(e.target===$('ask')&&askDone)askDone(false)};         // tap outside = no
+function itemDesc(seq){
+  const m=mines.find(x=>x.seq===seq);if(m)return `@${m.username} · ${m.price>0?peso(m.price)+' × '+m.qty:'no price'}`;
+  for(const c of state.board)for(const i of c.items)if(i.seq===seq)return `@${c.username} · ${i.price>0?peso(i.price)+' × '+i.qty:'no price'}`;
+  return `item #${seq}`;
+}
+// Each change is sent as one step ("add 150", "remove 300"...) and applied to the PC's current
+// list, so two screens editing at once don't undo each other.
+async function presetOp(body,msg){
+  const r=await api('/api/presets',body);
+  if(r.error){toast(r.error);renderPrices();return}  // refused: show what's really saved
+  presets=r.ok;renderPrices();renderChips();toast(msg);
+}
+// Editing a price saves when she leaves the box or presses Enter (not on every keystroke).
+$('plist').onchange=e=>{
+  const i=e.target.dataset.pi;if(i===undefined)return;
+  const v=+e.target.value;
+  if(!(v>0)){toast('Type a price above ₱0');return renderPrices()}
+  if(presets.some((p,k)=>k!==+i&&+p===v)){toast(`${peso(v)} is already in the list`);return renderPrices()}
+  presetOp({op:'set',price:presets[+i],new:v},'Price updated on all devices');
+};
+$('plist').onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.pi!==undefined){e.preventDefault();e.target.blur()}};
+$('plist').onclick=async e=>{
+  const b=e.target.closest('[data-pa]');if(!b)return;
+  const p=presets[+b.dataset.pi],a=b.dataset.pa;
+  if(a==='del'){
+    if(!await ask(`Remove ${peso(p)}?`,'The button disappears from every phone and PC right away.','Remove'))return;
+    return presetOp({op:'remove',price:p},`${peso(p)} removed on all devices`);
+  }
+  presetOp({op:'move',price:p,dir:a==='up'?-1:1},'Order updated on all devices');
+};
+function addPrice(){
+  const v=+$('newPrice').value;if(!(v>0))return toast('Type a price first');
+  if(presets.map(Number).includes(v))return toast(`${peso(v)} is already in the list`);
+  $('newPrice').value='';presetOp({op:'add',price:v},`${peso(v)} added on all devices`);
+}
+$('addPrice').onclick=addPrice;
+$('newPrice').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addPrice()}};
+$('qm').onclick=()=>setPrice(state.price,Math.max(1,state.qty-1));
+$('qp').onclick=()=>setPrice(state.price,Math.min(99,state.qty+1));
+
+$('mineForm').onsubmit=async e=>{
+  e.preventDefault();
+  const u=$('u').value.trim();if(!u)return $('u').focus();
+  if(!(state.price>0))return toast('Pick a price first');
+  const r=await api('/api/mine',{username:u});
+  if(r.error)return toast(r.error==='invalid handle'?'That is not a valid TikTok handle':r.error);
+  $('u').value='';undoSeq=r.ok;toast(`@${u.replace(/^@/,'')} · ${peso(state.price*state.qty)}`,true);
+  if(matchMedia('(hover:hover)').matches)$('u').focus();
+};
+
+async function undo(){if(undoSeq){await api('/api/cancel',{seq:undoSeq});undoSeq=null;hideToast()}}
+$('toastUndo').onclick=undo;
+function toast(msg,canUndo=false){
+  $('toastMsg').textContent=msg;$('toastUndo').style.display=canUndo?'':'none';
+  $('toast').style.display='flex';clearTimeout(toastTimer);toastTimer=setTimeout(hideToast,canUndo?6000:3500);
+}
+function hideToast(){$('toast').style.display='none'}
+
+// "New miner" notice for each TikTok pin, on every open screen. Stacks (max 4), 6 s each, tap to close.
+function notifyPin(m){
+  if(!m.pin)return;
+  const priced=m.price>0, n=document.createElement('button');
+  n.className='note'+(priced?'':' warn');
+  n.setAttribute('aria-label',`New miner @${m.pin}${priced?', '+peso(m.price*m.qty):', no price yet'}. Tap to close.`);
+  n.innerHTML=`<b>📌 New miner</b>${priced?`<span class="amt">${peso(m.price*m.qty)}</span>`:''}
+    <span class="who">@${esc(m.pin)}</span>${m.nickname?` <span class="nk">${esc(m.nickname)}</span>`:''}
+    ${priced?'':'<div class="nk">No price yet. Tap “Set” on the card.</div>'}`;
+  n.onclick=()=>n.remove();
+  const box=$('notes');box.prepend(n);
+  while(box.children.length>4)box.lastChild.remove();
+  setTimeout(()=>n.remove(),6000);
+  try{navigator.vibrate?.(80)}catch(e){} // phones: a short buzz so the seller notices mid-live
+}
+
+// Inline edit: values live in editVals so a live board refresh (new pin) doesn't wipe what she typed.
+let editing=null, editVals={};
+async function saveEdit(){
+  const seq=editing;
+  const r=await api('/api/edit',{seq,price:editVals.price,qty:editVals.qty});
+  if(r.error)return toast(r.error);
+  editing=null;renderLists();toast('Saved · printing new label');
+}
+function renderLists(){renderBoard();if(view==='mines')renderMines()}
+// The Live board and the All-mines list share these handlers (same buttons, same inline edit).
+for(const box of [$('board'),$('mines')]){
+box.oninput=e=>{const f=e.target.dataset.f;if(f)editVals[f]=e.target.value};
+box.onkeydown=e=>{
+  if(!e.target.dataset.f)return;
+  if(e.key==='Enter'){e.preventDefault();saveEdit()}
+  else if(e.key==='Escape'){editing=null;renderLists()}
+};
+box.onclick=async e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const a=b.dataset.a;
+  if(a==='edit'){
+    editing=+b.dataset.s;editVals={price:+b.dataset.p||state.price||'',qty:+b.dataset.q||1};
+    renderLists();box.querySelector('[data-f="price"]')?.focus();return;
+  }
+  if(a==='close'){editing=null;return renderLists()}
+  if(a==='save')return saveEdit();
+  if(a==='cancel'&&!await ask('Cancel this item?',`${itemDesc(+b.dataset.s)} comes off the board and the buyer's total. It stays in the history under All mines → All.`,'Cancel item'))return;
+  if(a==='blacklist'&&!await ask(`Blacklist @${b.dataset.u}?`,'Their future mines are blocked until you unblock them. Items they already have stay.','Blacklist'))return;
+  const r=await api('/api/'+a, b.dataset.s?{seq:+b.dataset.s}:{username:b.dataset.u});
+  if(r.error)toast(r.error);else if(a==='reprint')toast('Reprinting…');else if(a==='reprice')toast('Priced and printing…');
+};
+}
+$('q').oninput=renderBoard;
+$('fUnp').onclick=()=>{onlyUnp=!onlyUnp;$('fUnp').setAttribute('aria-pressed',onlyUnp);$('fUnp').classList.toggle('p',onlyUnp);renderBoard()};
+$('export').onclick=()=>{location.href='/api/export.csv?t='+encodeURIComponent(T)};
+$('newLive').onclick=async()=>{if(await ask('Start a new live?','The board is cleared on every device. This live is saved with its date and time; see it any time under All mines.','Start new live','Not yet')){const r=await api('/api/session',{});
+  if(r.error)return toast(r.error);
+  toast(r.saved_live_started?`Saved the live from ${when(r.saved_live_started)}. New live started.`:'New live started');}};
+// Handle: saved to the PC as soon as it's changed (Enter or leaving the box), on any device.
+$('h').onchange=async()=>{
+  if(!$('h').value.trim())return;
+  const r=await api('/api/handle',{handle:$('h').value});
+  toast(r.error||'Handle saved on all devices');
+};
+$('h').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('h').blur()}};
+function setSwitch(on){
+  $('ttSwitch').setAttribute('aria-checked',on);$('ttState').textContent=on?'ON':'OFF';
+  $('h').readOnly=on;$('hLock').hidden=!on; // handle locked while capturing
+}
+$('ttSwitch').onclick=async()=>{
+  const sw=$('ttSwitch'),turnOn=sw.getAttribute('aria-checked')!=='true';
+  if(turnOn&&!$('h').value.trim()){toast('Type your TikTok @handle first');return $('h').focus()}
+  sw.setAttribute('aria-busy','true');
+  const r=await api('/api/listen',{handle:turnOn?$('h').value:''});
+  sw.removeAttribute('aria-busy');
+  if(r.error)return toast(r.error);
+  if(r.ok===false)return toast('That is not a valid TikTok @handle');
+  setSwitch(turnOn);
+};
+
+document.addEventListener('keydown',e=>{
+  const typing=['INPUT','TEXTAREA'].includes(document.activeElement.tagName);
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'&&!typing&&view==='live'){e.preventDefault();return undo()} // never cancel a sale from another tab
+  if(typing||view!=='live')return;
+  if(e.key==='/'){e.preventDefault();$('manualAdd').open=true;$('u').focus()}
+  else if(/^[1-9]$/.test(e.key)&&presets[+e.key-1]){setPrice(presets[+e.key-1]);if($('manualAdd').open)$('u').focus()}
+});
+
+function renderTop(){
+  const b=state.board,items=b.reduce((n,c)=>n+c.items.length,0);
+  $('sBuyers').textContent=b.length;$('sItems').textContent=items;$('sTotal').textContent=peso(b.reduce((n,c)=>n+c.total,0));
+  $('qv').textContent=state.qty;
+  $('cur').textContent=state.price>0?`Next mine: ${peso(state.price)} × ${state.qty} = ${peso(state.price*state.qty)}`:'Pick a price first.';
+  const s=state.status||{};
+  $('dPrint').className='dot '+(s.printer_error?'bad':'ok');$('dPrint').textContent='Printer: '+(s.printer||'?')+(s.printer_error?' ⚠':'');
+  const tt=s.listener||'off';
+  $('dTT').className='dot '+({connected:'ok',off:'',starting:'wait',connecting:'wait',not_live:'wait',disconnected:'wait'}[tt]??'bad');$('dTT').textContent='TikTok: '+tt.replace('_',' ');
+  $('ttStatus').textContent=tt.replace('_',' ');
+  $('prNow').textContent=(s.printer==='dry-run'?'no printer (labels saved as files)':s.printer)+(s.printer_error?' ⚠ '+s.printer_error:'');
+  renderChips();
+}
+function itemRow(i){
+  if(editing===i.seq) return `<li class="ed">
+    <label>₱<input type="number" inputmode="decimal" min="1" data-f="price" value="${esc(editVals.price)}" aria-label="New price"></label>
+    <label>× <input type="number" inputmode="numeric" min="1" max="99" data-f="qty" value="${esc(editVals.qty)}" aria-label="New quantity"></label>
+    <button class="p" data-a="save" data-s="${i.seq}">Save</button>
+    <button class="ghost" data-a="close">Close</button></li>`;
+  const edit=`<button data-a="edit" data-s="${i.seq}" data-p="${i.price}" data-q="${i.qty}" aria-label="Edit item ${i.seq}">Edit</button>`;
+  return (i.price>0?`<li><span>${peso(i.price)} × ${i.qty} <span class="tag ${i.printed?'':'bad'}">${i.printed?'printed':'not printed'}</span></span>
+      ${edit}<button data-a="reprint" data-s="${i.seq}" aria-label="Reprint item ${i.seq}">Reprint</button>`:`<li><span>No price <span class="tag bad">not printed</span></span>
+      <button class="p" data-a="reprice" data-s="${i.seq}" aria-label="Give item ${i.seq} the selected price and print">${state.price>0?'Set '+peso(state.price):'Pick price'}</button>${edit}`)
+    +`<button class="ghost" data-a="cancel" data-s="${i.seq}" aria-label="Cancel item ${i.seq}">Cancel</button></li>`;
+}
+function renderBoard(){
+  const focusF=document.activeElement?.dataset?.f;
+  const q=$('q').value.trim().toLowerCase().replace(/^@/,'');
+  const cards=state.board.filter(c=>(!q||c.username.includes(q)||(c.nickname||'').toLowerCase().includes(q))&&(!onlyUnp||c.items.some(i=>!i.printed)));
+  $('board').innerHTML=cards.map(c=>`<article class="card ${c.blacklisted?'bl':''} ${c.last>lastSeq&&lastSeq?'new':''}">
+    <div class="ch"><span class="u">@${esc(c.username)}</span><span class="t">${peso(c.total)}</span></div>
+    ${c.nickname?`<div class="nick">${esc(c.nickname)}</div>`:''}
+    ${c.blacklisted?'<span class="tag bad">Blacklisted</span>':''}
+    <ul class="items">${c.items.map(itemRow).join('')}</ul>
+    <div class="cardfoot">${c.blacklisted
+      ?`<button class="ghost" data-a="unblacklist" data-u="${esc(c.username)}">Unblock</button>`
+      :`<button class="ghost" data-a="blacklist" data-u="${esc(c.username)}">Blacklist</button>`}</div>
+  </article>`).join('')||`<p class="empty">${state.board.length?'No buyers match.':'No mines yet. Pick a price, type a buyer, press Mine.'}</p>`;
+  lastSeq=Math.max(lastSeq,...state.board.map(c=>c.last),0);
+  if(focusF)$('board').querySelector(`[data-f="${focusF}"]`)?.focus(); // keep typing through a live refresh
+}
+
+// ---- All mines tab (admin) ---------------------------------------------------
+let mines=[];
+const hhmm=ts=>new Date(ts*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const STATUS={active:'',cancelled:'cancelled',edited:'edited'};
+function renderMines(){
+  const focusF=document.activeElement?.dataset?.f;
+  const q=$('mq').value.trim().toLowerCase().replace(/^@/,''), f=$('mf').value;
+  const rows=mines.filter(m=>(!q||m.username.includes(q)||(m.nickname||'').toLowerCase().includes(q))
+    &&(f==='all'||m.status==='active')&&(f!=='unprinted'||!m.printed));
+  const act=mines.filter(m=>m.status==='active');
+  $('msum').textContent=`${act.length} active · ${peso(act.reduce((n,m)=>n+m.price*m.qty,0))}`;
+  $('mpast').hidden=!pastLive;
+  if(!rows.length){$('mines').innerHTML=`<p class="empty">${mines.length?'Nothing matches.':'No mines in this live yet.'}</p>`;return}
+  $('mines').innerHTML=`<table class="mt"><thead><tr><th>#</th><th>Time</th><th>Buyer</th><th class="num">Price</th><th class="num">Qty</th><th class="num">Amount</th><th>Label</th><th>From</th><th></th></tr></thead><tbody>${rows.map(m=>{
+    const on=m.status==='active', act=on&&!pastLive; // a saved live is read-only
+    if(on&&editing===m.seq) return `<tr><td data-l="#">${m.seq}</td><td data-l="Time">${hhmm(m.ts)}</td><td><b>@${esc(m.username)}</b></td>
+      <td data-l="Price">₱<input type="number" inputmode="decimal" min="1" data-f="price" value="${esc(editVals.price)}" aria-label="New price"></td>
+      <td data-l="Qty"><input type="number" inputmode="numeric" min="1" max="99" data-f="qty" value="${esc(editVals.qty)}" aria-label="New quantity"></td>
+      <td></td><td></td><td></td><td class="act"><button class="p" data-a="save" data-s="${m.seq}">Save</button><button class="ghost" data-a="close">Close</button></td></tr>`;
+    return `<tr class="${on?'':'off'}"><td data-l="#">${m.seq}</td><td data-l="Time">${hhmm(m.ts)}</td>
+      <td><b>@${esc(m.username)}</b>${m.nickname?` <span class="nick">${esc(m.nickname)}</span>`:''}</td>
+      <td class="num" data-l="Price">${m.price>0?peso(m.price):'<span class="tag bad">no price</span>'}</td><td class="num" data-l="Qty">${m.qty}</td>
+      <td class="num" data-l="Amount"><b>${peso(m.price*m.qty)}</b></td>
+      <td class="st" data-l="Label">${on?`<span class="tag ${m.printed?'':'bad'}">${m.printed?'printed':'not printed'}</span>`:`<span class="tag">${STATUS[m.status]}</span>`}</td>
+      <td data-l="From">${esc(m.source)}</td>
+      <td class="act">${act?`<button data-a="edit" data-s="${m.seq}" data-p="${m.price}" data-q="${m.qty}" aria-label="Edit mine ${m.seq}">Edit</button>${m.price>0?`<button data-a="reprint" data-s="${m.seq}" aria-label="Reprint mine ${m.seq}">Reprint</button>`:''}<button class="ghost" data-a="cancel" data-s="${m.seq}" aria-label="Cancel mine ${m.seq}">Cancel</button>`:''}</td></tr>`;
+  }).join('')}</tbody></table>`;
+  if(focusF)$('mines').querySelector(`[data-f="${focusF}"]`)?.focus();
+}
+// Which live the All mines tab shows: '' = the current one, or a saved live's id.
+let pastLive='';
+const when=ts=>new Date(ts*1000).toLocaleString([],{weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});
+const tm=ts=>new Date(ts*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const sameDay=(a,b)=>new Date(a*1000).toDateString()===new Date(b*1000).toDateString();
+async function loadLives(){
+  const d=await api('/api/lives');if(d.error)return;
+  const ids=d.lives.map(l=>String(l.id));
+  if(pastLive&&!ids.includes(pastLive))pastLive=''; // that live no longer exists: back to now
+  $('mlive').innerHTML=d.lives.map(l=>`<option value="${l.current?'':l.id}" ${String(l.current?'':l.id)===pastLive?'selected':''}>${
+    l.current?'This live (now)':`${when(l.started)}${l.ended?' – '+(sameDay(l.started,l.ended)?tm(l.ended):when(l.ended)):''}`} · ${l.buyers} buyer${l.buyers===1?'':'s'} · ${peso(l.total)}</option>`).join('');
+}
+async function loadMines(){
+  loadLives();
+  const d=await api('/api/mines'+(pastLive?`?live=${pastLive}`:''));if(!d.error){mines=d.mines;renderMines()}
+}
+$('mlive').onchange=()=>{pastLive=$('mlive').value;editing=null;loadMines()};
+$('mexport').onclick=()=>{location.href='/api/export.csv?t='+encodeURIComponent(T)+(pastLive?`&live=${pastLive}`:'')};
+$('mq').oninput=renderMines;$('mf').onchange=renderMines;
+
+// ---- tabs: #live (seller's phone), #mines and #prices (admin on the PC) ----------
+let view='live';
+function showView(){
+  view=['mines','prices','setup'].includes(location.hash.slice(1))?location.hash.slice(1):'live';
+  $('vLive').hidden=view!=='live';$('vMines').hidden=view!=='mines';$('vPrices').hidden=view!=='prices';$('vSetup').hidden=view!=='setup';
+  document.querySelectorAll('.tabs a').forEach(a=>{if(a.dataset.tab===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  if(view==='mines')loadMines();
+  if(view==='prices')renderPrices();
+  if(view==='setup')loadPrinters();
+}
+window.addEventListener('hashchange',showView);
+
+async function load(){
+  const d=await api('/api/board');
+  $('noauth').style.display=d.error==='unauthorized'?'block':'none'; // banner sits above every tab
+  if(d.error==='unauthorized'){$('board').innerHTML='<p class="empty">Open the link shown in the SubLink window on the PC (it contains the access key).</p>';return}
+  if(d.error)return;
+  state=d;presets=d.presets||[];renderTop();renderBoard();
+  $('phoneOn').hidden=!d.phone_url;$('phoneOff').hidden=!!d.phone_url;
+  // Shared settings follow the PC on every screen, except a field someone is typing in right now.
+  const idle=el=>document.activeElement!==el;
+  if(idle($('h')))$('h').value=d.tiktok_handle?'@'+d.tiktok_handle:'';
+  if(idle($('prName'))&&[...$('prName').options].some(o=>o.value===d.printer_name))$('prName').value=d.printer_name;
+  if(idle($('prW'))&&idle($('prH'))&&d.printer_size)[$('prW').value,$('prH').value]=d.printer_size;
+  if(!$('ttSwitch').hasAttribute('aria-busy'))setSwitch(!!d.tiktok_on); // the PC is the truth: every device shows the same
+  if(d.phone_url&&$('phoneUrl').value!==d.phone_url)$('phoneUrl').value=d.phone_url;
+  $('phoneIpBox').hidden=!d.phone_url_ip||d.phone_url_ip===d.phone_url;
+  if(d.phone_url_ip&&$('phoneUrlIp').value!==d.phone_url_ip)$('phoneUrlIp').value=d.phone_url_ip;
+  if(view==='mines')loadMines();
+  if(view==='prices'&&!$('plist').contains(document.activeElement))renderPrices(); // not while she's typing a price
+}
+
+let es;
+function connect(){
+  es=new EventSource('/api/stream?t='+encodeURIComponent(T));
+  es.onopen=()=>{$('offline').style.display='none';$('dConn').className='dot ok';load()};
+  es.onmessage=e=>{
+    if(e.data[0]==='{'){try{notifyPin(JSON.parse(e.data))}catch(err){}}
+    load();
+  };
+  es.onerror=()=>{$('offline').style.display='block';$('dConn').className='dot bad'}; // EventSource retries by itself
+}
+showView();load();connect();
+</script>
+</body></html>

@@ -1,0 +1,15 @@
+# Sales data, customer names, backups, the access key: never in git
+data/
+*.db
+*.db-wal
+*.db-shm
+token.txt
+links.txt
+# Builds: published as GitHub Release files instead
+release/
+# Signing keys (kept in %USERPROFILE%\SubLink-keys, never here)
+*.keystore
+*.jks
+keystore.pass
+__pycache__/
+*.pyc

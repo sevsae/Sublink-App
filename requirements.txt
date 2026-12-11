@@ -1,0 +1,4 @@
+# SubLink runtime libraries (build the .exe on Python 3.12)
+TikTokLive==7.0.1
+pywin32==312
+Pillow==13.0.0  # draws labels with accents / other alphabets / emoji
