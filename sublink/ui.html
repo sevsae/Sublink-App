@@ -174,7 +174,15 @@ button.quiet{color:var(--mut)}button.quiet:hover{color:var(--bad);border-color:v
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 label.ck{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:8px 0}
 label.ck input{width:20px;min-height:20px;margin-top:2px}
-.setup{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));align-items:start}
+.setup{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start;max-width:1000px;margin:0 auto}
+@media(min-width:760px){.setup{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}} /* left: selling, right: labels */
+.scol{display:grid;gap:16px;align-content:start}
+@media(max-width:759px){.scol{display:contents}#lookPanel{order:9}} /* one column: Look goes last */
+.stat{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin:0 0 12px;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);font-size:13px;color:var(--mut)}
+.stat b{color:var(--fg);text-align:right}
+.field{display:grid;gap:6px;margin:0 0 12px}
+.field .lbl{font-size:13px;font-weight:600;color:var(--mut)}
+.hint.tip{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line)}
 .setup .panel{margin-bottom:0}
 .switch{display:inline-flex;align-items:center;gap:12px;border:0;background:none;padding:0;min-height:48px;font-size:16px;color:var(--fg)}
 .switch .track{width:56px;height:32px;border-radius:99px;background:var(--line);border:1px solid var(--line);position:relative;transition:background .2s}
@@ -284,69 +292,75 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
 </section>
 
 <section id="vSetup" class="setup" hidden>
-  <div class="panel">
-    <h2>TikTok auto-capture</h2>
-    <p class="hint" style="margin:0 0 8px">Connection: <b id="ttStatus">off</b></p>
-    <p class="hint">Reads pinned comments from your live using just your @handle. No TikTok login needed. If it ever stops, typing buyers on the Live tab always works.</p>
-    <p class="hint">Turn it on once: it then stays on, also after SubLink or the PC restarts, and connects by itself as soon as you go live.</p>
-    <input id="h" placeholder="your TikTok @handle" autocapitalize="off" spellcheck="false" aria-label="Your TikTok handle" aria-describedby="hLock" style="margin:8px 0">
-    <p class="hint" id="hLock" hidden style="margin:-4px 0 8px">🔒 Locked while auto-capture is on. Turn it off to change the handle.</p>
-    <button class="switch" id="ttSwitch" role="switch" aria-checked="false" aria-describedby="ttStatus">
-      <span class="track" aria-hidden="true"><span class="knob"></span></span>
-      <span class="lbl">Auto-capture <b id="ttState">OFF</b></span>
-    </button>
+  <div class="scol"><!-- left: selling -->
+    <div class="panel">
+      <h2>TikTok auto-capture</h2>
+      <p class="stat">Connection <b id="ttStatus">off</b></p>
+      <label class="field"><span class="lbl">Your TikTok @handle</span>
+        <input id="h" placeholder="@yourshop" autocapitalize="off" spellcheck="false" aria-describedby="hLock">
+      </label>
+      <p class="hint" id="hLock" hidden style="margin:-6px 0 10px">🔒 Locked while auto-capture is on. Turn it off to change the handle.</p>
+      <button class="switch" id="ttSwitch" role="switch" aria-checked="false" aria-describedby="ttStatus">
+        <span class="track" aria-hidden="true"><span class="knob"></span></span>
+        <span class="lbl">Auto-capture <b id="ttState">OFF</b></span>
+      </button>
+      <p class="hint tip">Reads pinned comments with just your @handle, no TikTok login. Turn it on once: it stays on after restarts and connects by itself when you go live. If it ever stops, add buyers by hand on the Live tab.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Live session</h2>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="p" id="newLive">Start new live</button>
+        <button id="export">⬇ Export CSV</button>
+      </div>
+      <p class="hint tip">Start new live clears the board for the next live. The old one is saved: see it any time under All mines.</p>
+    </div>
+
+    <div class="panel" id="lookPanel">
+      <h2>Look</h2>
+      <label class="ck" style="margin:0"><input type="checkbox" id="bgToggle"> Show poster background on this device</label>
+    </div>
   </div>
 
+  <div class="scol"><!-- right: labels -->
+    <div class="panel">
+      <h2>Label printer</h2>
+      <p class="stat">Printing on <b id="prNow">…</b></p>
+      <p class="hint" id="prMissing" hidden style="color:var(--warn)">Printer support isn't installed on this PC yet, so labels are saved as files. It comes with the SubLink installer.</p>
+      <div class="field"><label class="lbl" for="prName">Printer</label>
+        <div class="row">
+          <select id="prName" style="flex:1;min-width:0"></select>
+          <button id="prRefresh" aria-label="Look for printers again" title="Look for printers again">↻</button>
+        </div>
+      </div>
+      <div class="field"><span class="lbl">Label size</span>
+        <div class="row">
+          <input id="prW" type="number" inputmode="numeric" min="25" max="120" aria-label="Label width in mm" style="max-width:88px">
+          <span class="hint" style="margin:0">×</span>
+          <input id="prH" type="number" inputmode="numeric" min="15" max="120" aria-label="Label height in mm" style="max-width:88px">
+          <span class="hint" style="margin:0">mm (width × height)</span>
+        </div>
+      </div>
+      <label class="ck"><input type="checkbox" id="prFlip"> <span>Labels come out upside down: turn them round</span></label>
+      <div class="row" style="flex-wrap:wrap;margin-top:4px">
+        <button class="p" id="prSave">Save printer</button>
+        <button id="prTest">Test print</button>
+      </div>
+      <p class="hint tip">USB printer: plug it into this PC and install its driver. Bluetooth printer: pick <b>Phone/tablet Bluetooth printer</b>, then connect it in the SubLink app on that phone or tablet. Every label prints there, wherever it was made.</p>
+    </div>
 
-  <div class="panel">
-    <h2>Live session</h2>
-    <div class="row" style="flex-wrap:wrap">
-      <button id="export">⬇ Export CSV</button>
-      <button id="newLive">Start new live</button>
+    <div class="panel" id="btPanel" hidden>
+      <h2>This tablet's Bluetooth printer</h2>
+      <p class="stat">Status <b id="btState">…</b></p>
+      <p class="hint" id="btUseHint" hidden style="color:var(--warn)">Labels still print on the PC. Tap <b>Print labels here</b> so this tablet's printer gets them.</p>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="p" id="btFind">Find printers</button>
+        <button id="btUse" hidden>Print labels here</button>
+        <button class="ghost" id="btForget" hidden>Forget printer</button>
+      </div>
+      <div id="btList" class="row" style="flex-wrap:wrap;margin-top:10px"></div>
+      <p class="hint tip">Turn the printer on. Paired printers show up straight away; others are found by a short search. Keep the SubLink app open during the live.</p>
     </div>
-    <p class="hint">Starting a new live clears the board. The old live stays in the database.</p>
-  </div>
-
-  <div class="panel">
-    <h2>Printer</h2>
-    <p class="hint" style="margin:0 0 8px">Printing now: <b id="prNow">…</b></p>
-    <p class="hint" id="prMissing" hidden style="color:var(--warn)">Printer support isn't installed on this PC yet, so labels are saved as files. It comes with the SubLink installer.</p>
-    <label class="hint" for="prName">Label printer</label>
-    <div class="row" style="margin:4px 0 10px">
-      <select id="prName" style="flex:1;min-width:0"></select>
-      <button id="prRefresh" aria-label="Look for printers again">↻</button>
-    </div>
-    <span class="hint">Label size (mm)</span>
-    <div class="row" style="margin:4px 0 10px">
-      <input id="prW" type="number" inputmode="numeric" min="25" max="120" aria-label="Label width in mm" style="max-width:90px">
-      <span>×</span>
-      <input id="prH" type="number" inputmode="numeric" min="15" max="120" aria-label="Label height in mm" style="max-width:90px">
-      <span class="hint" style="margin:0">width × height</span>
-    </div>
-    <label class="ck"><input type="checkbox" id="prFlip"> <span>Labels come out upside down: turn them round</span></label>
-    <div class="row" style="flex-wrap:wrap">
-      <button class="p" id="prSave">Save printer</button>
-      <button id="prTest">Test print</button>
-    </div>
-    <p class="hint">USB printer: plug it into this PC and install its Windows driver first. Bluetooth printer: pick <b>Phone/tablet Bluetooth printer</b> and connect it in the SubLink app on the phone or tablet. Either way, every label prints there, including ones made on other devices.</p>
-  </div>
-
-  <div class="panel" id="btPanel" hidden>
-    <h2>This tablet's Bluetooth printer</h2>
-    <p class="hint" style="margin:0 0 8px">Status: <b id="btState">…</b></p>
-    <p class="hint" id="btUseHint" hidden style="color:var(--warn)">Labels still print on the PC. Tap <b>Print labels here</b> so this tablet's printer gets them.</p>
-    <div class="row" style="flex-wrap:wrap">
-      <button class="p" id="btFind">Find printers</button>
-      <button id="btUse" hidden>Print labels here</button>
-      <button class="ghost" id="btForget" hidden>Forget printer</button>
-    </div>
-    <div id="btList" class="row" style="flex-wrap:wrap;margin-top:10px"></div>
-    <p class="hint">Turn the printer on. Paired printers (Settings → Bluetooth) show up straight away; others are found by a short search. Keep the SubLink app open during the live: it prints every label the PC makes.</p>
-  </div>
-
-  <div class="panel">
-    <h2>Look</h2>
-    <label class="ck"><input type="checkbox" id="bgToggle"> Show poster background on this device</label>
   </div>
 </section>
 </main>
