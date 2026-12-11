@@ -2,8 +2,8 @@
 <!-- SubLink tablet app: opens the SubLink screen from the PC and finds the PC again by itself. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.sublink.tablet"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="1.1">
 
     <uses-permission android:name="android.permission.INTERNET" />
 

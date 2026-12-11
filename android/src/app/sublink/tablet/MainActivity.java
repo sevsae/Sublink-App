@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,7 +24,12 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -38,9 +44,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The SubLink screen from the PC, in an app. The phone link is given once (tap it, or paste it);
- * after that the app finds the PC by itself every time: the PC's name, then its last address,
- * then every address on this Wi-Fi. So a PC restart that changes its address needs no new link.
+ * The SubLink screen from the PC, in an app.
+ *
+ * First time: the app searches this Wi-Fi for SubLink and asks to connect; someone taps Allow on
+ * the PC (the same 4-digit code shows on both screens) and the app gets the access key. Pasting or
+ * tapping the phone link still works as a fallback.
+ * After that it finds the PC by itself every time: the PC's name, then its last address, then every
+ * address on this Wi-Fi. So a PC restart that changes its address needs nothing from anyone.
  */
 public class MainActivity extends Activity {
     static final int PORT = 8765;
@@ -49,14 +59,16 @@ public class MainActivity extends Activity {
     SharedPreferences prefs;
     WebView web;
     LinearLayout panel;          // setup / searching screen, shown instead of the web page
-    TextView title, message;
+    TextView title, code, message;
     EditText linkBox;
     Button primary, secondary, paste;
+    Runnable primaryAction;
 
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService scan = Executors.newFixedThreadPool(48);
     final ExecutorService watchdog = Executors.newSingleThreadExecutor();
     String host;                 // the address the page is open on now
+    String pairId;               // the "may I connect?" request waiting for Allow on the PC
     boolean searching;
     int misses;
 
@@ -95,7 +107,100 @@ public class MainActivity extends Activity {
         else super.onBackPressed();
     }
 
-    // ---- the link (address + access key) ---------------------------------------------------------
+    String token() { return prefs.getString("token", null); }
+
+    /** Connected before: find the PC. First time: find SubLink and ask to connect. */
+    void start() {
+        if (token() == null) pair();
+        else find();
+    }
+
+    final Runnable retry = this::start;
+
+    // ---- first time: find SubLink and ask the PC to Allow this tablet ------------------------------
+
+    void pair() {
+        if (searching) return;
+        searching = true;
+        pairId = null;
+        ui.removeCallbacks(retry);
+        showStatus("Looking for SubLink…", null, "Finding the PC on this Wi-Fi.", null);
+        final List<String> hosts = wifiNeighbours();
+        new Thread(() -> {
+            String found = first(hosts, h -> {
+                String r = http("GET", h, "/api/hello", null, null);
+                return r != null && new JSONObject(r).optBoolean("sublink");
+            });
+            JSONObject req = null;
+            if (found != null) {
+                try {
+                    String device = (Build.MANUFACTURER + " " + Build.MODEL).trim();
+                    String r = http("POST", found, "/api/pair", null,
+                            new JSONObject().put("device", device).toString());
+                    req = r == null ? null : new JSONObject(r);
+                } catch (Exception ignored) {
+                    // treated as not found
+                }
+            }
+            final String h = found;
+            final JSONObject request = req;
+            ui.post(() -> {
+                searching = false;
+                if (linkBox.getVisibility() == View.VISIBLE) return; // switched to the link screen meanwhile
+                if (h == null || request == null || !request.has("id")) {
+                    notFound();
+                    return;
+                }
+                pairId = request.optString("id");
+                showStatus("Allow this tablet on the PC", request.optString("code"),
+                        "SubLink on the PC now shows “" + Build.MODEL + " wants to connect” with this code. "
+                                + "Tap Allow there.", null);
+                waitForAllow(h, pairId);
+            });
+        }).start();
+    }
+
+    /** Asks the PC every 2 s whether someone tapped Allow (the request lasts 2 minutes). */
+    void waitForAllow(final String h, final String id) {
+        ui.postDelayed(() -> {
+            if (!id.equals(pairId)) return; // left this screen meanwhile
+            new Thread(() -> {
+                String r = http("GET", h, "/api/pair?id=" + Uri.encode(id), null, null);
+                ui.post(() -> {
+                    if (!id.equals(pairId)) return;
+                    String state = "waiting";
+                    JSONObject o = null;
+                    try {
+                        if (r != null) {
+                            o = new JSONObject(r);
+                            state = o.optString("state");
+                        }
+                    } catch (Exception ignored) {
+                        // PC busy or briefly gone: keep waiting
+                    }
+                    if ("ok".equals(state) && o != null && o.optString("token").length() >= 16) {
+                        pairId = null;
+                        String name = o.optString("name", "");
+                        prefs.edit().putString("token", o.optString("token"))
+                                .putString("name", name.isEmpty() || "null".equals(name) ? h : name)
+                                .putString("last", h).apply();
+                        connect(h);
+                    } else if ("denied".equals(state)) {
+                        pairId = null;
+                        showStatus("Not allowed", null, "Someone tapped Deny on the PC.", this::pair);
+                    } else if ("expired".equals(state)) {
+                        pairId = null;
+                        showStatus("Nobody answered", null,
+                                "The request on the PC timed out after 2 minutes.", this::pair);
+                    } else {
+                        waitForAllow(h, id);
+                    }
+                });
+            }).start();
+        }, 2000);
+    }
+
+    // ---- fallback: the phone link (tapped in Messenger etc., or pasted) -------------------------------
 
     /** A tapped SubLink link: remember it and connect. Returns true if the intent carried one. */
     boolean takeLink(Intent intent) {
@@ -106,6 +211,7 @@ public class MainActivity extends Activity {
             return true;
         }
         host = null;
+        pairId = null;
         find();
         return true;
     }
@@ -118,56 +224,55 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    String token() { return prefs.getString("token", null); }
+    // ---- finding the PC again (has the key) --------------------------------------------------------
 
-    void start() {
-        if (token() == null) showSetup(null);
-        else find();
-    }
-
-    // ---- finding the PC ----------------------------------------------------------------------------
-
-    /** Looks for the PC on every candidate address at once and opens the first that answers. */
+    /** Looks for the PC on every candidate address at once and opens the first that knows our key. */
     void find() {
         if (searching) return;
         searching = true;
         ui.removeCallbacks(retry);
-        showStatus("Looking for SubLink…", "Finding the PC on this Wi-Fi.", false);
+        showStatus("Looking for SubLink…", null, "Finding the PC on this Wi-Fi.", null);
         final String token = token();
         final List<String> hosts = new ArrayList<>();
         addOnce(hosts, prefs.getString("name", null)); // e.g. desktop-m2k8dtm.local
         addOnce(hosts, prefs.getString("last", null)); // the address that worked last time
         for (String h : wifiNeighbours()) addOnce(hosts, h);
         new Thread(() -> {
-            String found = null;
-            List<Callable<String>> tasks = new ArrayList<>();
-            for (final String h : hosts) {
-                tasks.add(() -> {
-                    if (probe(h, token)) return h;
-                    throw new IOException("no SubLink at " + h);
-                });
-            }
-            try {
-                found = scan.invokeAny(tasks, 30, TimeUnit.SECONDS); // first PC that knows our key
-            } catch (Exception ignored) {
-                // nobody answered
-            }
-            final String result = found;
+            final String found = first(hosts, h -> http("GET", h, "/api/board", token, null) != null);
             ui.post(() -> {
                 searching = false;
-                if (result != null) {
-                    connect(result);
-                } else {
-                    showStatus("SubLink not found",
-                            "Check that the PC is on, SubLink is running, and this tablet is on the same Wi-Fi. "
-                                    + "Trying again…", true);
-                    ui.postDelayed(retry, 5000);
-                }
+                if (found != null) connect(found);
+                else notFound();
             });
         }).start();
     }
 
-    final Runnable retry = this::find;
+    void notFound() {
+        showStatus("SubLink not found", null,
+                "Check that the PC is on, SubLink is running, and this tablet is on the same Wi-Fi. "
+                        + "Trying again…", this::start);
+        ui.postDelayed(retry, 5000);
+    }
+
+    interface Check {
+        boolean at(String host) throws Exception;
+    }
+
+    /** The first address that passes the check, trying them all at once; null if none does. */
+    String first(List<String> hosts, final Check check) {
+        List<Callable<String>> tasks = new ArrayList<>();
+        for (final String h : hosts) {
+            tasks.add(() -> {
+                if (check.at(h)) return h;
+                throw new IOException("no SubLink at " + h);
+            });
+        }
+        try {
+            return tasks.isEmpty() ? null : scan.invokeAny(tasks, 30, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     static void addOnce(List<String> list, String h) {
         if (h != null && !h.isEmpty() && !list.contains(h)) list.add(h);
@@ -194,17 +299,31 @@ public class MainActivity extends Activity {
         return out;
     }
 
-    /** True if SubLink with our access key answers at this address. */
-    static boolean probe(String h, String token) {
+    /** One request to SubLink; the response body if it answered 200, else null. */
+    static String http(String method, String h, String path, String token, String json) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL("http://" + h + ":" + PORT + "/api/board").openConnection();
+            c = (HttpURLConnection) new URL("http://" + h + ":" + PORT + path).openConnection();
             c.setConnectTimeout(1500);
             c.setReadTimeout(4000);
-            c.setRequestProperty("X-Token", token);
-            return c.getResponseCode() == 200;
+            c.setRequestMethod(method);
+            if (token != null) c.setRequestProperty("X-Token", token);
+            if (json != null) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream o = c.getOutputStream()) {
+                    o.write(json.getBytes("UTF-8"));
+                }
+            }
+            if (c.getResponseCode() != 200) return null;
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] b = new byte[8192];
+                for (int n; (n = in.read(b)) > 0 && buf.size() < 1 << 20; ) buf.write(b, 0, n);
+            }
+            return buf.toString("UTF-8");
         } catch (IOException e) {
-            return false;
+            return null;
         } finally {
             if (c != null) c.disconnect();
         }
@@ -227,7 +346,7 @@ public class MainActivity extends Activity {
             final String h = host, token = token();
             if (h == null || searching || token == null) return;
             watchdog.execute(() -> {
-                final boolean ok = probe(h, token);
+                final boolean ok = http("GET", h, "/api/board", token, null) != null;
                 ui.post(() -> {
                     if (!h.equals(host)) return;
                     if (ok) misses = 0;
@@ -279,6 +398,14 @@ public class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         panel.addView(title);
 
+        code = new TextView(this);
+        code.setTextSize(56);
+        code.setTextColor(PURPLE);
+        code.setLetterSpacing(0.2f);
+        code.setGravity(Gravity.CENTER);
+        code.setPadding(0, dp(16), 0, 0);
+        panel.addView(code);
+
         message = new TextView(this);
         message.setTextSize(17);
         message.setTextColor(Color.DKGRAY);
@@ -303,8 +430,10 @@ public class MainActivity extends Activity {
                 if (t != null) linkBox.setText(t.toString().trim());
             }
         });
-        primary = button("Connect", v -> onPrimary());
-        secondary = button("Change link", v -> showSetup(null));
+        primary = button("Try again", v -> {
+            if (primaryAction != null) primaryAction.run();
+        });
+        secondary = button("Use a link instead", v -> showSetup(null));
         buttons.addView(paste);
         buttons.addView(primary);
         buttons.addView(secondary);
@@ -324,46 +453,51 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    void onPrimary() {
-        if (linkBox.getVisibility() != View.VISIBLE) { // "Try again" on the searching screen
-            find();
-            return;
-        }
-        if (!saveLink(linkBox.getText().toString())) {
-            message.setText("That doesn't look like the SubLink Phone link. It looks like http://…:8765/?t=…");
-            return;
-        }
-        host = null;
-        find();
-    }
-
+    /** The link screen (fallback for when the automatic search can't find the PC). */
     void showSetup(String error) {
         ui.removeCallbacks(retry);
         searching = false;
+        pairId = null;
         web.setVisibility(View.GONE);
         panel.setVisibility(View.VISIBLE);
-        title.setText("Connect to SubLink");
+        title.setText("Connect with a link");
+        code.setVisibility(View.GONE);
         message.setText(error != null ? error
                 : "On the PC, open SubLink → Setup → Connect a phone and send the Phone link to this tablet "
-                + "(Messenger, email…). Tap the link and choose SubLink, or copy it and paste it here. "
-                + "You only do this once.");
+                + "(Messenger, email…). Tap the link and choose SubLink, or copy it and paste it here.");
         linkBox.setVisibility(View.VISIBLE);
         paste.setVisibility(View.VISIBLE);
         primary.setText("Connect");
+        primaryAction = () -> {
+            if (!saveLink(linkBox.getText().toString())) {
+                message.setText("That doesn't look like the SubLink Phone link. It looks like http://…:8765/?t=…");
+                return;
+            }
+            host = null;
+            find();
+        };
         primary.setVisibility(View.VISIBLE);
-        secondary.setVisibility(View.GONE);
+        secondary.setText("Search automatically");
+        secondary.setOnClickListener(v -> start());
+        secondary.setVisibility(View.VISIBLE);
     }
 
-    void showStatus(String head, String text, boolean canRetry) {
+    /** A status screen. retryAction: shows "Try again" running it; null = no buttons but the link one. */
+    void showStatus(String head, String codeText, String text, Runnable retryAction) {
         web.setVisibility(View.GONE);
         panel.setVisibility(View.VISIBLE);
         title.setText(head);
+        code.setText(codeText == null ? "" : codeText);
+        code.setVisibility(codeText == null ? View.GONE : View.VISIBLE);
         message.setText(text);
         linkBox.setVisibility(View.GONE);
         paste.setVisibility(View.GONE);
         primary.setText("Try again");
-        primary.setVisibility(canRetry ? View.VISIBLE : View.GONE);
-        secondary.setVisibility(canRetry ? View.VISIBLE : View.GONE);
+        primaryAction = retryAction;
+        primary.setVisibility(retryAction != null ? View.VISIBLE : View.GONE);
+        secondary.setText("Use a link instead");
+        secondary.setOnClickListener(v -> showSetup(null));
+        secondary.setVisibility(View.VISIBLE);
     }
 
     void openOutside(String url) {

@@ -31,6 +31,7 @@ STATIC = {"/": (UI, "text/html; charset=utf-8"),
           "/bg.jpg": (os.path.join(os.path.dirname(__file__), "bg.jpg"), "image/jpeg"),            # phones (tall)
           "/bg-wide.jpg": (os.path.join(os.path.dirname(__file__), "bg-wide.jpg"), "image/jpeg")}  # PCs (wide)
 MAX_PRICE, MAX_QTY, MAX_PER_BUYER_PER_MIN = 50000, 99, 12
+PAIR_TTL, MAX_PAIR_WAITING = 120, 5  # a tablet's "may I connect?" waits 2 minutes for Allow on the PC
 DEFAULT_PRESETS, MAX_PRESETS = [50, 100, 150, 200, 250, 300, 500], 30
 log = logging.getLogger("sublink")
 
@@ -110,7 +111,49 @@ class Core:
         self.label_size = tuple(saved.get("size", (50, 30)))
         self.set_printer(saved.get("name") or printer or "")
         self.listener = None
+        self.pairs, self.pairlock = {}, threading.Lock()  # tablet app asking to connect: id -> request
         threading.Thread(target=self._backup_loop, daemon=True).start()
+
+    # ---- tablet app pairing: it asks, someone taps Allow on a SubLink screen, it gets the key ----
+    def pair_request(self, device):
+        """The tablet app found this PC and asks to connect. It gets a secret id to check back with
+        and a 4-digit code, shown on both screens so the right request gets allowed."""
+        now = time.time()
+        with self.pairlock:
+            self.pairs = {k: p for k, p in self.pairs.items() if now - p["at"] < PAIR_TTL}
+            if sum(p["state"] == "waiting" for p in self.pairs.values()) >= MAX_PAIR_WAITING:
+                return {"error": "too many requests waiting; try again in a minute"}
+            pid, code = secrets.token_urlsafe(16), f"{secrets.randbelow(10000):04d}"
+            name = " ".join(str(device or "").split())[:40] or "Tablet"
+            self.pairs[pid] = {"device": name, "code": code, "at": now, "state": "waiting"}
+        self.publish("status")  # every open SubLink screen shows Allow / Deny
+        return {"ok": True, "id": pid, "code": code}
+
+    def pair_status(self, pid):
+        """What the tablet sees while it waits. The key is handed out once, then the request is gone."""
+        with self.pairlock:
+            p = self.pairs.get(pid or "")
+            if not p or time.time() - p["at"] >= PAIR_TTL:
+                return {"state": "expired"}
+            if p["state"] == "allowed":
+                del self.pairs[pid]
+                return {"state": "ok", "token": self.token, "name": mdns_name()}
+            return {"state": p["state"]}
+
+    def pair_answer(self, pid, allow):
+        with self.pairlock:
+            p = self.pairs.get(pid or "")
+            if not p or p["state"] != "waiting" or time.time() - p["at"] >= PAIR_TTL:
+                return {"error": "That request has expired. Tap Connect on the tablet again."}
+            p["state"] = "allowed" if allow else "denied"
+        self.publish("status")
+        return {"ok": True}
+
+    def pairs_waiting(self):
+        now = time.time()
+        with self.pairlock:
+            return [{"id": k, "device": p["device"], "code": p["code"]} for k, p in self.pairs.items()
+                    if p["state"] == "waiting" and now - p["at"] < PAIR_TTL]
 
     # ---- pub/sub for the UI ---------------------------------------------
     def phone_url(self, by_ip=False):
@@ -339,6 +382,10 @@ def make_handler(core, token):
                     self.send_header("Cache-Control", "max-age=86400")
                 self.end_headers()
                 return self.wfile.write(b)
+            if p == "/api/hello":  # the tablet app searching the Wi-Fi: "is this SubLink?" (no data)
+                return self._json({"sublink": True, "name": mdns_name()})
+            if p == "/api/pair":  # the tablet app waiting for Allow
+                return self._json(core.pair_status((parse_qs(urlparse(self.path).query).get("id") or [""])[0]))
             if not self._auth():
                 return self._json({"error": "unauthorized"}, 401)
             if p == "/api/board":
@@ -347,6 +394,7 @@ def make_handler(core, token):
                                    "presets": core.store.get_config("presets", DEFAULT_PRESETS),
                                    "phone_url": core.phone_url(),
                                    "phone_url_ip": core.phone_url(by_ip=True),
+                                   "pairing": core.pairs_waiting(),
                                    "tiktok_handle": core.store.get_config("tiktok", {}).get("handle", ""),
                                    "tiktok_on": core.listener is not None,
                                    "printer_name": core.printer_name, "printer_size": list(core.label_size)})
@@ -399,7 +447,7 @@ def make_handler(core, token):
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
-            if not (self._ok_host() and self._auth()):
+            if not self._ok_host():
                 return self._json({"error": "unauthorized"}, 401)
             n = min(int(self.headers.get("Content-Length") or 0), 4096)
             try:
@@ -407,7 +455,14 @@ def make_handler(core, token):
             except ValueError:
                 return self._json({"error": "bad json"}, 400)
             p = urlparse(self.path).path
-            if p == "/api/mine":
+            if p == "/api/pair":  # the tablet app asks to connect (no key yet; a person must Allow it)
+                r = core.pair_request(d.get("device"))
+                return self._json(r, 429 if "error" in r else 200)
+            if not self._auth():
+                return self._json({"error": "unauthorized"}, 401)
+            if p == "/api/pair/answer":
+                r = core.pair_answer(d.get("id"), bool(d.get("allow")))
+            elif p == "/api/mine":
                 r = core.mine(d.get("username"), d.get("nickname", ""))
             elif p == "/api/presets":
                 # Read-modify-write under the store lock, applied to the CURRENT list, so two

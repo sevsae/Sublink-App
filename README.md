@@ -12,12 +12,13 @@ SubLink then starts by itself when you sign in to Windows. If Windows asks about
 allow SubLink on private networks (needed for phones and tablets).
 
 **Android tablet or phone:** open `SubLink-Tablet.apk` on the tablet and allow
-"Install unknown apps" for your browser or Files app when Android asks. Then:
+"Install unknown apps" for your Files app when Android asks (open the .apk from Files → Downloads). Then:
 
-1. On the PC, open SubLink → **Setup** → **Connect a phone** and send the **Phone link** to the tablet (Messenger, email…).
-2. On the tablet, tap the link and choose **SubLink**, or copy it and paste it in the app.
+1. Open the SubLink app on the tablet. It finds SubLink on the Wi-Fi by itself and shows a 4-digit code.
+2. On the PC, SubLink shows "… wants to connect" with the same code. Tap **Allow**.
 
-You only do this once. After that the app finds the PC by itself, even when the PC restarts and gets a new address.
+You only do this once. (If the search can't find the PC, tap **Use a link instead** and paste the
+Phone link from SubLink → Setup → Connect a phone.) After that the app finds the PC by itself, even when the PC restarts and gets a new address.
 
 **iPhone:** open the Phone link in Safari, then Share → **Add to Home Screen**.
 

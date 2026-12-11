@@ -380,9 +380,45 @@ class T(unittest.TestCase):
             self.assertIn("bad1", self.core.store.blacklist())
             call("/api/unblacklist", {"username": "@bad1"})
             self.assertNotIn("bad1", self.core.store.blacklist())
+            # tablet app pairing: finding SubLink and asking need no key; answering does
+            self.core.token = "tok"
+            self.assertTrue(json.loads(call("/api/hello", token="")[1])["sublink"])
+            self.assertNotIn(b"board", call("/api/hello", token="")[1])          # no sales data without the key
+            st, body = call("/api/pair", {"device": "Lenovo Tab"}, token="")
+            pid = json.loads(body)["id"]
+            self.assertEqual(st, 200)
+            self.assertEqual(call("/api/pair/answer", {"id": pid, "allow": True}, token="x")[0], 401)
+            self.assertEqual(json.loads(call(f"/api/pair?id={pid}", token="")[1])["state"], "waiting")
+            self.assertEqual(json.loads(call("/api/board")[1])["pairing"][0]["device"], "Lenovo Tab")
+            self.assertEqual(call("/api/pair/answer", {"id": pid, "allow": True})[0], 200)
+            self.assertEqual(json.loads(call(f"/api/pair?id={pid}", token="")[1])["token"], "tok")
+            self.assertEqual(call("/api/pair", {"device": "x"}, token="", host="evil.com")[0], 401)
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_tablet_pairing(self):
+        self.core.token = "k" * 22
+        r = self.core.pair_request("Samsung  SM-X200\n")
+        self.assertEqual(self.core.pair_status(r["id"]), {"state": "waiting"})
+        self.assertEqual(self.core.pairs_waiting(), [{"id": r["id"], "device": "Samsung SM-X200", "code": r["code"]}])
+        self.assertRegex(r["code"], r"^\d{4}$")
+        self.assertIn("error", self.core.pair_answer("guess", True))           # unknown request
+        self.assertEqual(self.core.pair_answer(r["id"], True), {"ok": True})
+        s = self.core.pair_status(r["id"])
+        self.assertEqual((s["state"], s["token"]), ("ok", "k" * 22))
+        self.assertEqual(self.core.pair_status(r["id"]), {"state": "expired"})  # the key is handed out once
+        d = self.core.pair_request("")
+        self.core.pair_answer(d["id"], False)
+        self.assertEqual(self.core.pair_status(d["id"]), {"state": "denied"})
+        self.assertIn("error", self.core.pair_answer(d["id"], True))           # no changing a Deny
+        for _ in range(5):
+            self.core.pair_request("spam")
+        self.assertIn("error", self.core.pair_request("spam"))                 # flood of requests is capped
+        from unittest import mock
+        with mock.patch("sublink.app.time.time", return_value=time.time() + 121):
+            self.assertEqual(self.core.pairs_waiting(), [])                     # unanswered requests expire
+            self.assertIn("ok", self.core.pair_request("later"))
 
     def test_dedupe_and_backoff(self):
         d = Dedupe(2)

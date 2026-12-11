@@ -126,6 +126,9 @@ select{font:inherit;color:inherit;min-height:44px;padding:0 10px;border-radius:1
 .cardfoot{display:flex;justify-content:flex-end;margin-top:6px}
 .empty{color:var(--mut);text-align:center;padding:40px 0}
 .banner{background:var(--bad);color:#fff;padding:8px 16px;text-align:center;font-size:14px;display:none}
+.pair{background:var(--card);border-bottom:3px solid var(--acc);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;font-size:15px}
+.pair .code{font-size:18px;letter-spacing:2px;color:var(--acc)}
+.pair button.allow{background:var(--acc);color:var(--acc-fg);border-color:var(--acc);font-weight:600}
 .toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 14px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:10;max-width:calc(100vw - 32px)}
 .toast button{min-height:36px;background:transparent;color:var(--bg);border-color:var(--bg)}
 .notes{position:fixed;top:max(12px,env(safe-area-inset-top));right:16px;z-index:11;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 32px));pointer-events:none}
@@ -154,6 +157,7 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
 </style></head>
 <body>
 <div class="banner" id="offline" role="alert">Connection to the PC lost. Retrying… Mines you add will fail until it is back.</div>
+<div id="pairs" role="alert"></div>
 <div class="banner" id="noauth" role="alert">This link has an old or missing access key. Open the link shown in the SubLink window on the PC.</div>
 <header><div class="wrap top">
   <h1>SubLink</h1>
@@ -669,12 +673,35 @@ function showView(){
 }
 window.addEventListener('hashchange',showView);
 
+// The tablet app asking to connect: Allow gives it the access key. The code matches the tablet's screen.
+let pairsShown='';
+function renderPairs(list){
+  const key=list.map(p=>p.id).join();
+  if(key===pairsShown)return; // unchanged: keep the buttons as they are
+  pairsShown=key;
+  $('pairs').replaceChildren(...list.map(p=>{
+    const row=document.createElement('div');row.className='pair';
+    row.innerHTML='<span>📱 <b class="dev"></b> wants to connect to SubLink. Code <b class="code"></b></span>';
+    row.querySelector('.dev').textContent=p.device;row.querySelector('.code').textContent=p.code;
+    for(const [label,allow] of [['Allow',true],['Deny',false]]){
+      const b=document.createElement('button');b.textContent=label;if(allow)b.className='allow';
+      b.onclick=async()=>{
+        row.querySelectorAll('button').forEach(x=>x.disabled=true);
+        const r=await api('/api/pair/answer',{id:p.id,allow});
+        toast(r.error||(allow?`${p.device} connected`:'Request denied'));
+      };
+      row.append(b);
+    }
+    return row;
+  }));
+}
+
 async function load(){
   const d=await api('/api/board');
   $('noauth').style.display=d.error==='unauthorized'?'block':'none'; // banner sits above every tab
   if(d.error==='unauthorized'){$('board').innerHTML='<p class="empty">Open the link shown in the SubLink window on the PC (it contains the access key).</p>';return}
   if(d.error)return;
-  state=d;presets=d.presets||[];renderTop();renderBoard();
+  state=d;presets=d.presets||[];renderTop();renderBoard();renderPairs(d.pairing||[]);
   $('phoneOn').hidden=!d.phone_url;$('phoneOff').hidden=!!d.phone_url;
   // Shared settings follow the PC on every screen, except a field someone is typing in right now.
   const idle=el=>document.activeElement!==el;
