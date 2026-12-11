@@ -46,6 +46,10 @@ class T(unittest.TestCase):
             self.core.store.board()[0]["items"][0]["seq"]
         item = self.core.store.board()[0]["items"][0]
         self.assertEqual((item["price"], self.core.store.board()[0]["nickname"]), (0, "Ana ✨"))
+        time.sleep(0.8)                                                          # printed at once, no price needed
+        self.assertTrue(os.listdir(self.core.dryrun.folder))
+        self.assertTrue(self.core.store.board()[0]["items"][0]["printed"])
+        self.assertIn(b'"PHP ____"', label("ana_k", "", 0, 1, 1))                # blank to write the price in
         self.assertEqual(self.core.edit(seq), {"error": "pick a price first"})
         self.core.price = 200
         self.assertIn("ok", self.core.edit(seq))
@@ -72,7 +76,7 @@ class T(unittest.TestCase):
         self.core._on_pin("Ana_K", "Ana ✨", "mine!", "p9")  # replay: no second notice
         msgs = [q.get_nowait() for _ in range(q.qsize())]
         notes = [json.loads(m) for m in msgs if m.startswith("{")]
-        self.assertEqual(notes, [{"pin": "ana_k", "nickname": "Ana ✨", "price": 100, "qty": 1}])
+        self.assertEqual(notes, [{"pin": "ana_k", "nickname": "Ana ✨", "price": 100, "qty": 1, "free": False}])
 
     def test_old_data_is_copied_once_to_new_folder(self):
         from unittest import mock
@@ -393,9 +397,43 @@ class T(unittest.TestCase):
             self.assertEqual(call("/api/pair/answer", {"id": pid, "allow": True})[0], 200)
             self.assertEqual(json.loads(call(f"/api/pair?id={pid}", token="")[1])["token"], "tok")
             self.assertEqual(call("/api/pair", {"device": "x"}, token="", host="evil.com")[0], 401)
+            call("/api/price", {"free": True, "qty": 1})                         # the FREE button
+            self.assertEqual((self.core.free, self.core.price), (True, 0.0))
+            self.assertTrue(json.loads(call("/api/board")[1])["free"])
+            call("/api/price", {"price": 200})                                   # any price button turns it off
+            self.assertEqual((self.core.free, self.core.price), (False, 200.0))
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_free_giveaway(self):
+        seq = self.core.mine("@gift", "Gift", price=0, source="tiktok")["ok"]   # pinned before a price
+        self.assertFalse(self.core.store.board()[0]["items"][0]["free"])         # "no price yet", not free
+        new = self.core.edit(seq, free=True)["ok"]
+        item = self.core.store.board()[0]["items"][0]
+        self.assertEqual((item["seq"], item["price"], item["free"]), (new, 0, True))
+        self.assertTrue(self.core.store.mines()[0]["free"])
+        self.assertEqual(self.core.reprint(new), {"ok": True})
+        self.assertIn(b'"FREE"', label("gift", "", 0, 1, 5, free=True))              # label says FREE, not PHP 0
+        self.assertIn(b'"FREE x2"', label("gift", "", 0, 2, 5, free=True))
+        self.assertIn("error", self.core.edit(new, price=0))                     # a plain ₱0 edit is still refused
+        priced = self.core.edit(new, price=150)["ok"]                            # a giveaway can get a price later
+        self.assertFalse(self.core.store.board()[0]["items"][0]["free"])
+        self.assertTrue(priced)
+
+    def test_free_price_button(self):
+        self.core.free, self.core.price = True, 0.0                               # FREE picked in the price buttons
+        a = self.core.mine("@gift1", "")["ok"]                                    # by hand
+        b = self.core.mine("@gift2", "", source="tiktok", msg_id="m1")["ok"]     # a TikTok pin
+        items = {i["seq"]: i for c in self.core.store.board() for i in c["items"]}
+        self.assertTrue(items[a]["free"] and items[b]["free"])
+        self.assertEqual(self.core.mine("@paid", "", price=150)["ok"] in items, False)  # explicit price still wins
+        self.core.free = False
+        pin = self.core.mine("@later", "", price=0, source="tiktok")["ok"]       # unpriced pin
+        self.core.free = True
+        new = self.core.edit(pin)["ok"]                                          # "Print as FREE"
+        self.assertTrue(next(i for c in self.core.store.board() for i in c["items"] if i["seq"] == new)["free"])
+        self.assertIn("error", self.core.edit(new, price=0))                     # typing ₱0 is still refused
 
     def test_tablet_pairing(self):
         self.core.token = "k" * 22

@@ -61,6 +61,7 @@ details.manual summary::after{content:"▾";margin-left:auto;color:var(--mut);tr
 details.manual[open] summary::after{transform:rotate(180deg)}
 details.manual .mine{margin-top:4px}
 .chip.on{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}
+.chip.free{letter-spacing:.06em;border-style:dashed}.chip.free.on{border-style:solid}
 .tabs{display:flex;gap:4px;margin-top:10px;overflow-x:auto}
 .tabs a{padding:10px 14px;border-radius:10px 10px 0 0;color:var(--mut);text-decoration:none;font-weight:600;white-space:nowrap;min-height:44px;display:flex;align-items:center}
 .tabs a[aria-current="page"]{color:var(--fg);background:var(--card);box-shadow:inset 0 -3px 0 var(--acc)}
@@ -115,15 +116,38 @@ select{font:inherit;color:inherit;min-height:44px;padding:0 10px;border-radius:1
 .ch{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .ch .u{font-weight:700;word-break:break-all}.ch .t{font-weight:700;font-size:18px;white-space:nowrap}
 .nick{color:var(--mut);font-size:13px}
-.items{list-style:none;margin:8px 0 0;padding:0}
-.items li{display:flex;align-items:center;gap:6px;padding:4px 0;border-top:1px solid var(--line);font-size:14px}
-.items li>span{flex:1}
-.items button{min-height:36px;padding:0 10px;font-size:13px}
-.items li.ed{flex-wrap:wrap}.items li.ed label{display:flex;align-items:center;gap:4px}
-.items li.ed input{width:84px;min-height:36px}
-.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--chip)}
+/* One item = one small tile: amount + label status on the left, actions on the right (they drop
+   below, still right-aligned, when the card is narrow). Unpriced items stand out in amber. */
+.items{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.it{border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;font-size:14px}
+.it .info{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
+.it .amt{font-weight:700;font-size:16px;white-space:nowrap}
+.it .x{font-weight:400;color:var(--mut);font-size:14px}
+.it .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
+.it.free .amt{color:var(--acc)}
+.it button{min-height:36px;padding:0 12px;font-size:13px;white-space:nowrap}
+.it.np{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.it.np .amt{color:var(--warn)}
+button.quiet{color:var(--mut)}button.quiet:hover{color:var(--bad);border-color:var(--bad)}
+/* Inline edit: labelled price box and a − / + quantity stepper (easy on a tablet) */
+.it.ed{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.it .ef{display:flex;gap:10px;flex-wrap:wrap;width:100%}
+.it .ef label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut);flex:1 1 120px}
+.pin{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
+.pin>span{padding-left:10px;font-size:16px}
+.pin input{border:0;background:transparent;min-height:40px;padding:0 8px;font-size:16px}
+.step{display:flex;align-items:center;gap:4px}
+.it .step button{width:40px;min-height:40px;padding:0;font-size:20px}
+.step input{width:52px;min-height:40px;padding:0 4px;text-align:center;font-size:16px}
+.it input[type=number]{-moz-appearance:textfield}
+.it input::-webkit-inner-spin-button,.it input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.it.ed .acts{width:100%;justify-content:flex-end}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--chip);white-space:nowrap;display:inline-block}
+.tag.ok{color:var(--mut);background:transparent;border:1px solid var(--line)}
+.tag.warn{color:var(--warn);background:transparent;border:1px solid var(--warn)}
 .tag.bad{color:var(--bad);background:transparent;border:1px solid var(--bad)}
-.cardfoot{display:flex;justify-content:flex-end;margin-top:6px}
+.cardfoot{display:flex;justify-content:flex-end;margin-top:8px}
+.cardfoot button{min-height:32px;font-size:13px;padding:0 10px}
 .empty{color:var(--mut);text-align:center;padding:40px 0}
 .banner{background:var(--bad);color:#fff;padding:8px 16px;text-align:center;font-size:14px;display:none}
 .pair{background:var(--card);border-bottom:3px solid var(--acc);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;font-size:15px}
@@ -199,7 +223,7 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
       </form>
       <p class="hint">For buyers auto-capture missed. Uses the price and quantity above.</p>
     </details>
-    <p class="hint kbd">Keys: <b>1–9</b> pick price · <b>/</b> buyer box · <b>Enter</b> mine + print · <b>Ctrl+Z</b> undo last</p>
+    <p class="hint kbd">Keys: <b>1–9</b> pick price · <b>0</b> FREE · <b>/</b> buyer box · <b>Enter</b> mine + print · <b>Ctrl+Z</b> undo last</p>
   </div>
 
 </section>
@@ -371,16 +395,23 @@ let state={board:[],price:0,qty:1,status:{}}, lastSeq=0, onlyUnp=false, undoSeq=
 let presets=[];
 
 function renderChips(){
-  $('chips').innerHTML=presets.map(p=>`<button class="chip ${+state.price===+p?'on':''}" data-p="${p}" aria-pressed="${+state.price===+p}">${peso(p)}</button>`).join('')
-    ||'<p class="hint" style="margin:0">No price buttons yet. Add them in the <a href="#prices">Prices</a> tab.</p>';
+  const on=p=>!state.free&&+state.price===+p;
+  $('chips').innerHTML=(presets.map(p=>`<button class="chip ${on(p)?'on':''}" data-p="${p}" aria-pressed="${on(p)}">${peso(p)}</button>`).join('')
+    ||'<p class="hint" style="margin:0;width:100%">No price buttons yet. Add them in the <a href="#prices">Prices</a> tab.</p>')
+    +`<button class="chip free ${state.free?'on':''}" data-free="1" aria-pressed="${!!state.free}" title="Giveaway: new mines are free and the label says FREE (key 0)">FREE</button>`;
 }
 async function setPrice(price,qty=state.qty){
   if(!(price>0))return;
   const r=await api('/api/price',{price,qty});
   if(r.error)return toast(r.error);
-  state.price=+price;state.qty=+qty;renderTop();renderBoard();
+  state.price=+price;state.qty=+qty;state.free=false;renderTop();renderBoard();
 }
-$('chips').onclick=e=>{const b=e.target.closest('[data-p]');if(b)setPrice(+b.dataset.p)};
+async function setFree(qty=state.qty){ // giveaway mode until a price is picked again
+  const r=await api('/api/price',{free:true,qty});
+  if(r.error)return toast(r.error);
+  state.price=0;state.qty=+qty;state.free=true;renderTop();renderBoard();
+}
+$('chips').onclick=e=>{const b=e.target.closest('[data-p],[data-free]');if(!b)return;b.dataset.free?setFree():setPrice(+b.dataset.p)};
 
 // Per-device preferences: price button size, and whether "Add a buyer by hand" is open.
 const CHIP_SCALE={s:.85,m:1,l:1.3,xl:1.6};
@@ -471,10 +502,10 @@ $('qp').onclick=()=>setPrice(state.price,Math.min(99,state.qty+1));
 $('mineForm').onsubmit=async e=>{
   e.preventDefault();
   const u=$('u').value.trim();if(!u)return $('u').focus();
-  if(!(state.price>0))return toast('Pick a price first');
+  if(!(state.price>0)&&!state.free)return toast('Pick a price first');
   const r=await api('/api/mine',{username:u});
   if(r.error)return toast(r.error==='invalid handle'?'That is not a valid TikTok handle':r.error);
-  $('u').value='';undoSeq=r.ok;toast(`@${u.replace(/^@/,'')} · ${peso(state.price*state.qty)}`,true);
+  $('u').value='';undoSeq=r.ok;toast(`@${u.replace(/^@/,'')} · ${state.free?'FREE':peso(state.price*state.qty)}`,true);
   if(matchMedia('(hover:hover)').matches)$('u').focus();
 };
 
@@ -489,12 +520,12 @@ function hideToast(){$('toast').style.display='none'}
 // "New miner" notice for each TikTok pin, on every open screen. Stacks (max 4), 6 s each, tap to close.
 function notifyPin(m){
   if(!m.pin)return;
-  const priced=m.price>0, n=document.createElement('button');
+  const priced=m.price>0||m.free, amt=m.free?'FREE':peso(m.price*m.qty), n=document.createElement('button');
   n.className='note'+(priced?'':' warn');
-  n.setAttribute('aria-label',`New miner @${m.pin}${priced?', '+peso(m.price*m.qty):', no price yet'}. Tap to close.`);
-  n.innerHTML=`<b>📌 New miner</b>${priced?`<span class="amt">${peso(m.price*m.qty)}</span>`:''}
+  n.setAttribute('aria-label',`New miner @${m.pin}${priced?', '+amt:', no price yet'}. Tap to close.`);
+  n.innerHTML=`<b>📌 New miner</b>${priced?`<span class="amt">${amt}</span>`:''}
     <span class="who">@${esc(m.pin)}</span>${m.nickname?` <span class="nk">${esc(m.nickname)}</span>`:''}
-    ${priced?'':'<div class="nk">No price yet. Tap “Set” on the card.</div>'}`;
+    ${priced?'':'<div class="nk">No price yet. Tap “Add price” or “Free” on the card.</div>'}`;
   n.onclick=()=>n.remove();
   const box=$('notes');box.prepend(n);
   while(box.children.length>4)box.lastChild.remove();
@@ -526,12 +557,18 @@ box.onclick=async e=>{
     editing=+b.dataset.s;editVals={price:+b.dataset.p||state.price||'',qty:+b.dataset.q||1};
     renderLists();box.querySelector('[data-f="price"]')?.focus();return;
   }
+  if(a==='qdec'||a==='qinc'){ // quantity stepper in the edit box
+    const inp=b.parentElement.querySelector('[data-f="qty"]');
+    inp.value=editVals.qty=Math.min(99,Math.max(1,(+inp.value||1)+(a==='qinc'?1:-1)));return;
+  }
   if(a==='close'){editing=null;return renderLists()}
   if(a==='save')return saveEdit();
   if(a==='cancel'&&!await ask('Cancel this item?',`${itemDesc(+b.dataset.s)} comes off the board and the buyer's total. It stays in the history under All mines → All.`,'Cancel item'))return;
   if(a==='blacklist'&&!await ask(`Blacklist @${b.dataset.u}?`,'Their future mines are blocked until you unblock them. Items they already have stay.','Blacklist'))return;
   const r=await api('/api/'+a, b.dataset.s?{seq:+b.dataset.s}:{username:b.dataset.u});
+  if(a==='free'&&!r.error){editing=null;renderLists()}
   if(r.error)toast(r.error);else if(a==='reprint')toast('Reprinting…');else if(a==='reprice')toast('Priced and printing…');
+  else if(a==='free')toast('Marked as free giveaway · printing label');
 };
 }
 $('q').oninput=renderBoard;
@@ -568,13 +605,14 @@ document.addEventListener('keydown',e=>{
   if(typing||view!=='live')return;
   if(e.key==='/'){e.preventDefault();$('manualAdd').open=true;$('u').focus()}
   else if(/^[1-9]$/.test(e.key)&&presets[+e.key-1]){setPrice(presets[+e.key-1]);if($('manualAdd').open)$('u').focus()}
+  else if(e.key==='0'){setFree();if($('manualAdd').open)$('u').focus()}
 });
 
 function renderTop(){
   const b=state.board,items=b.reduce((n,c)=>n+c.items.length,0);
   $('sBuyers').textContent=b.length;$('sItems').textContent=items;$('sTotal').textContent=peso(b.reduce((n,c)=>n+c.total,0));
   $('qv').textContent=state.qty;
-  $('cur').textContent=state.price>0?`Next mine: ${peso(state.price)} × ${state.qty} = ${peso(state.price*state.qty)}`:'Pick a price first.';
+  $('cur').textContent=state.free?`Next mine: FREE giveaway × ${state.qty}`:state.price>0?`Next mine: ${peso(state.price)} × ${state.qty} = ${peso(state.price*state.qty)}`:'Pick a price first.';
   const s=state.status||{};
   $('dPrint').className='dot '+(s.printer_error?'bad':'ok');$('dPrint').textContent='Printer: '+(s.printer||'?')+(s.printer_error?' ⚠':'');
   const tt=s.listener||'off';
@@ -584,16 +622,27 @@ function renderTop(){
   renderChips();
 }
 function itemRow(i){
-  if(editing===i.seq) return `<li class="ed">
-    <label>₱<input type="number" inputmode="decimal" min="1" data-f="price" value="${esc(editVals.price)}" aria-label="New price"></label>
-    <label>× <input type="number" inputmode="numeric" min="1" max="99" data-f="qty" value="${esc(editVals.qty)}" aria-label="New quantity"></label>
-    <button class="p" data-a="save" data-s="${i.seq}">Save</button>
-    <button class="ghost" data-a="close">Close</button></li>`;
-  const edit=`<button data-a="edit" data-s="${i.seq}" data-p="${i.price}" data-q="${i.qty}" aria-label="Edit item ${i.seq}">Edit</button>`;
-  return (i.price>0?`<li><span>${peso(i.price)} × ${i.qty} <span class="tag ${i.printed?'':'bad'}">${i.printed?'printed':'not printed'}</span></span>
-      ${edit}<button data-a="reprint" data-s="${i.seq}" aria-label="Reprint item ${i.seq}">Reprint</button>`:`<li><span>No price <span class="tag bad">not printed</span></span>
-      <button class="p" data-a="reprice" data-s="${i.seq}" aria-label="Give item ${i.seq} the selected price and print">${state.price>0?'Set '+peso(state.price):'Pick price'}</button>${edit}`)
-    +`<button class="ghost" data-a="cancel" data-s="${i.seq}" aria-label="Cancel item ${i.seq}">Cancel</button></li>`;
+  if(editing===i.seq) return `<li class="it ed">
+    <div class="ef">
+      <label>Price<span class="pin"><span>₱</span><input type="number" inputmode="decimal" min="1" data-f="price" value="${esc(editVals.price)}" aria-label="New price"></span></label>
+      <label>Quantity<span class="step"><button type="button" data-a="qdec" aria-label="One less">−</button><input type="number" inputmode="numeric" min="1" max="99" data-f="qty" value="${esc(editVals.qty)}" aria-label="New quantity"><button type="button" data-a="qinc" aria-label="One more">+</button></span></label>
+    </div>
+    <div class="acts"><button class="ghost" data-a="close">Back</button><button data-a="free" data-s="${i.seq}" aria-label="Make item ${i.seq} a free giveaway">Free</button><button class="p" data-a="save" data-s="${i.seq}">Save &amp; print</button></div></li>`;
+  const priced=i.price>0||i.free;
+  const free=`<button data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Free</button>`;
+  const edit=(label,cls='')=>`<button class="${cls}" data-a="edit" data-s="${i.seq}" data-p="${i.price}" data-q="${i.qty}" aria-label="Edit item ${i.seq}">${label}</button>`;
+  const cancel=`<button class="ghost quiet" data-a="cancel" data-s="${i.seq}" aria-label="Cancel item ${i.seq}">Cancel</button>`;
+  if(!priced) return `<li class="it np">
+    <div class="info"><span class="amt">No price <span class="x">× ${i.qty}</span></span>${i.printed?'<span class="tag ok" title="The label has a blank price to write in">✓ Printed blank</span>':''}</div>
+    <div class="acts">${state.free
+      ?`<button class="p" data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Print as FREE</button>${edit('Edit')}`
+      :state.price>0
+      ?`<button class="p" data-a="reprice" data-s="${i.seq}" aria-label="Give item ${i.seq} the selected price and print">Print at ${peso(state.price)}</button>${edit('Edit')}${free}`
+      :edit('Add price','p')+free}${cancel}</div></li>`;
+  return `<li class="it ${i.free?'free':''}">
+    <div class="info"><span class="amt">${i.free?'Free':peso(i.price)} <span class="x">× ${i.qty}</span></span>
+      <span class="tag ${i.printed?'ok':'warn'}">${i.printed?'✓ Printed':'Not printed'}</span></div>
+    <div class="acts">${edit('Edit')}<button data-a="reprint" data-s="${i.seq}" aria-label="Reprint item ${i.seq}">Reprint</button>${cancel}</div></li>`;
 }
 function renderBoard(){
   const focusF=document.activeElement?.dataset?.f;
@@ -601,7 +650,7 @@ function renderBoard(){
   const cards=state.board.filter(c=>(!q||c.username.includes(q)||(c.nickname||'').toLowerCase().includes(q))&&(!onlyUnp||c.items.some(i=>!i.printed)));
   $('board').innerHTML=cards.map(c=>`<article class="card ${c.blacklisted?'bl':''} ${c.last>lastSeq&&lastSeq?'new':''}">
     <div class="ch"><span class="u">@${esc(c.username)}</span><span class="t">${peso(c.total)}</span></div>
-    ${c.nickname?`<div class="nick">${esc(c.nickname)}</div>`:''}
+    <div class="nick">${c.nickname?esc(c.nickname)+' · ':''}${c.items.length} item${c.items.length>1?'s':''}</div>
     ${c.blacklisted?'<span class="tag bad">Blacklisted</span>':''}
     <ul class="items">${c.items.map(itemRow).join('')}</ul>
     <div class="cardfoot">${c.blacklisted
@@ -633,11 +682,11 @@ function renderMines(){
       <td></td><td></td><td></td><td class="act"><button class="p" data-a="save" data-s="${m.seq}">Save</button><button class="ghost" data-a="close">Close</button></td></tr>`;
     return `<tr class="${on?'':'off'}"><td data-l="#">${m.seq}</td><td data-l="Time">${hhmm(m.ts)}</td>
       <td><b>@${esc(m.username)}</b>${m.nickname?` <span class="nick">${esc(m.nickname)}</span>`:''}</td>
-      <td class="num" data-l="Price">${m.price>0?peso(m.price):'<span class="tag bad">no price</span>'}</td><td class="num" data-l="Qty">${m.qty}</td>
+      <td class="num" data-l="Price">${m.free?'<span class="tag ok">free</span>':m.price>0?peso(m.price):'<span class="tag warn">no price</span>'}</td><td class="num" data-l="Qty">${m.qty}</td>
       <td class="num" data-l="Amount"><b>${peso(m.price*m.qty)}</b></td>
-      <td class="st" data-l="Label">${on?`<span class="tag ${m.printed?'':'bad'}">${m.printed?'printed':'not printed'}</span>`:`<span class="tag">${STATUS[m.status]}</span>`}</td>
+      <td class="st" data-l="Label">${on?`<span class="tag ${m.printed?'ok':'warn'}">${m.printed?'✓ printed':'not printed'}</span>`:`<span class="tag">${STATUS[m.status]}</span>`}</td>
       <td data-l="From">${esc(m.source)}</td>
-      <td class="act">${act?`<button data-a="edit" data-s="${m.seq}" data-p="${m.price}" data-q="${m.qty}" aria-label="Edit mine ${m.seq}">Edit</button>${m.price>0?`<button data-a="reprint" data-s="${m.seq}" aria-label="Reprint mine ${m.seq}">Reprint</button>`:''}<button class="ghost" data-a="cancel" data-s="${m.seq}" aria-label="Cancel mine ${m.seq}">Cancel</button>`:''}</td></tr>`;
+      <td class="act">${act?`<button data-a="edit" data-s="${m.seq}" data-p="${m.price}" data-q="${m.qty}" aria-label="Edit mine ${m.seq}">Edit</button>${m.price>0||m.free?`<button data-a="reprint" data-s="${m.seq}" aria-label="Reprint mine ${m.seq}">Reprint</button>`:''}<button class="ghost" data-a="cancel" data-s="${m.seq}" aria-label="Cancel mine ${m.seq}">Cancel</button>`:''}</td></tr>`;
   }).join('')}</tbody></table>`;
   if(focusF)$('mines').querySelector(`[data-f="${focusF}"]`)?.focus();
 }

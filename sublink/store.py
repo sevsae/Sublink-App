@@ -103,6 +103,14 @@ class Store:
             return {r["username"]: r["reason"] for r in self.db.execute("SELECT * FROM blacklist")}
 
     # ---- board ----------------------------------------------------------
+    @staticmethod
+    def is_free(e):
+        """A ₱0 item marked as a giveaway on purpose (not just 'no price yet')."""
+        try:
+            return bool(json.loads(e["extra"] or "{}").get("free"))
+        except (ValueError, AttributeError):
+            return False
+
     def board(self, session_id=None):
         """Fold events -> one card per buyer, newest activity first."""
         evs = self.events(session_id)
@@ -117,7 +125,7 @@ class Store:
                                                  "items": [], "total": 0.0, "last": 0,
                                                  "blacklisted": e["username"] in bl})
             c["items"].append({"seq": e["seq"], "price": e["price"], "qty": e["qty"],
-                               "printed": e["seq"] in printed})
+                               "printed": e["seq"] in printed, "free": self.is_free(e)})
             c["total"] += e["price"] * e["qty"]
             c["last"] = e["seq"]
         return sorted(cards.values(), key=lambda c: -c["last"])
@@ -130,7 +138,8 @@ class Store:
         printed = {e["ref"] for e in evs if e["type"] == "printed"}
         return [{"seq": e["seq"], "ts": e["ts"], "username": e["username"], "nickname": e["nickname"],
                  "price": e["price"], "qty": e["qty"], "source": e["source"],
-                 "printed": e["seq"] in printed, "status": ended.get(e["seq"], "active")}
+                 "printed": e["seq"] in printed, "status": ended.get(e["seq"], "active"),
+                 "free": self.is_free(e)}
                 for e in reversed(evs) if e["type"] == "mine"]
 
     def lives(self):

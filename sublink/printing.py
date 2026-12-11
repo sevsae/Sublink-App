@@ -73,6 +73,11 @@ MARGIN, GAP = 12, 8  # dots
 NAME_LEN, NICK_LEN, PRICE_LEN = 15, 20, 12  # e.g. "@mariaclara.ph", "Maria Clara Santos", "PHP 1,200 x2"
 
 
+def _amount(price, qty, free=False):
+    """The money line: "PHP 450 x3", "FREE" for a giveaway, or "PHP ____" (no price yet: write it in)."""
+    return ("FREE" if free else f"PHP {price * qty:,.0f}" if price > 0 else "PHP ____") + (f" x{qty}" if qty > 1 else "")
+
+
 def _fit(text, sizes, width, design=0):
     """(text, font, mx, my, w, h) at the biggest size where a `design`-long text (or the text, if
     longer) fits; the smallest size trims if needed."""
@@ -87,16 +92,16 @@ def _fit(text, sizes, width, design=0):
     return text, f, mx, my, len(text) * cw, ch
 
 
-def label(username, nickname, price, qty, seq, width_mm=50, height_mm=30):
+def label(username, nickname, price, qty, seq, width_mm=50, height_mm=30, free=False):
     """TSPL for one label, always in the same standard style (see plain_text): the printer's own
     font (crisp, tiny data). Only a nickname in another alphabet (Korean, Japanese...) is drawn
     on the PC and sent as a picture, since the printer's font can't show it."""
     username, nickname = plain_text(username), plain_text(nickname)[:NICK_LEN].strip()
     if not (_plain(username) and _plain(nickname)):
-        pic = _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm)
+        pic = _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm, free)
         if pic is not None:
             return pic
-    return _text_label(username, nickname, price, qty, seq, width_mm, height_mm)
+    return _text_label(username, nickname, price, qty, seq, width_mm, height_mm, free)
 
 
 # ---- picture labels (accents, Korean/Japanese, emoji) ------------------------------------------
@@ -131,7 +136,7 @@ def _runs(text, bold):
     return out
 
 
-def _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm):
+def _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm, free=False):
     """The same layout as _text_label (bold name biggest, centred, shrunk to fit), drawn as a
     1-bit picture and sent with TSPL BITMAP. Returns None if Pillow or the fonts are missing."""
     try:
@@ -153,7 +158,7 @@ def _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm):
         font("latin", 10)
     except OSError:
         return None
-    amount = f"PHP {price * qty:,.0f}" + (f" x{qty}" if qty > 1 else "")
+    amount = _amount(price, qty, free)
     # (text, bold, biggest px, smallest px, standard length: see NAME_LEN)
     rows = [("@" + (username or "")[:24], True, 48, 14, NAME_LEN)]
     if (nickname or "").strip():
@@ -200,11 +205,11 @@ def _bitmap_label(username, nickname, price, qty, seq, width_mm, height_mm):
     return head + pic.tobytes() + b"\r\nPRINT 1,1\r\n"
 
 
-def _text_label(username, nickname, price, qty, seq, width_mm=50, height_mm=30):
+def _text_label(username, nickname, price, qty, seq, width_mm=50, height_mm=30, free=False):
     """TSPL for one label: every line centred, each shrunk just enough to fit the label's width,
     and the whole block shrunk further and centred vertically if the label is short."""
     w, h = width_mm * DOTS_PER_MM, height_mm * DOTS_PER_MM
-    amount = f"PHP {price * qty:,.0f}" + (f" x{qty}" if qty > 1 else "")
+    amount = _amount(price, qty, free)
     rows = [("@" + _ascii(username, 24), HANDLE_SIZES, NAME_LEN)]
     if nickname and _ascii(nickname, NICK_LEN).strip():
         rows.append((_ascii(nickname, NICK_LEN), NICK_SIZES, NICK_LEN))

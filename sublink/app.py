@@ -100,6 +100,7 @@ class Core:
         self.store = Store(os.path.join(data_dir, "sublink.db"))
         self.data_dir = data_dir
         self.price, self.qty = 0.0, 1
+        self.free = False  # the FREE price button: new mines are giveaways (₱0, label says FREE)
         self.hosts = {"127.0.0.1", "localhost"}
         self.lan, self.token = False, None  # set by main()
         self.status = {"listener": "off", "printer": "dry-run"}
@@ -199,8 +200,8 @@ class Core:
         self.publish("status")
         return {"ok": True}
 
-    def _label(self, username, nickname, price, qty, seq):
-        return label(username, nickname, price, qty, seq, *self.label_size)
+    def _label(self, username, nickname, price, qty, seq, free=False):
+        return label(username, nickname, price, qty, seq, *self.label_size, free=free)
 
     def _printed(self, seq, ok):
         if ok:
@@ -226,12 +227,13 @@ class Core:
     # ---- actions ----------------------------------------------------------
     def mine(self, username, nickname="", price=None, qty=None, msg_id=None, source="manual"):
         user = clean_handle(username)
-        price = self.price if price is None else float(price)
+        free = self.free and price is None  # the FREE button is on (an explicit price wins)
+        price = 0.0 if free else self.price if price is None else float(price)
         qty = self.qty if qty is None else int(qty)
         if not user:
             return {"error": "invalid handle"}
         # A TikTok pin with no price picked yet is still a sale: keep it at 0 and price it later.
-        price_ok = 0 < price <= MAX_PRICE or (source == "tiktok" and price == 0)
+        price_ok = free or 0 < price <= MAX_PRICE or (source == "tiktok" and price == 0)
         if not price_ok or not (0 < qty <= MAX_QTY):
             return {"error": "price/qty out of range"}  # a typo must not print a PHP 5,000,000 label
         now = time.time()
@@ -243,16 +245,19 @@ class Core:
             self.store.add("blocked", user, nickname, source=source, msg_id=msg_id)
             self.publish()
             return {"error": "blacklisted"}
-        ev = self.store.add("mine", user, nickname, price, qty, msg_id=msg_id, source=source)
+        ev = self.store.add("mine", user, nickname, price, qty, msg_id=msg_id, source=source,
+                            extra={"free": True} if free else None)
         if ev is None:
             return {"error": "duplicate"}
-        if price > 0:  # an unpriced pin prints once it gets a price (see edit)
-            self.printq.submit(ev["seq"], self._label(user, nickname, price, qty, ev["seq"]))
+        # Every mine prints at once, even an unpriced pin (its label has a blank "PHP ____" to
+        # write on); pricing it later prints a new label with the price (see edit).
+        self.printq.submit(ev["seq"], self._label(user, nickname, price, qty, ev["seq"], free))
         self.publish()
         return {"ok": ev["seq"]}
 
-    def edit(self, seq, price=None, qty=None):
+    def edit(self, seq, price=None, qty=None, free=False):
         """Change an item's price/qty (default: the selected price, same qty), then print a new label.
+        free=True: a giveaway on purpose: ₱0, and the label says FREE.
 
         Recorded as cancel + new mine so the history keeps what it was. Everything is checked
         BEFORE the cancel, and both writes happen under one lock, so an edit can never lose the item.
@@ -262,18 +267,20 @@ class Core:
             ev = next((e for e in evs if e["seq"] == seq and e["type"] == "mine"), None)
             if not ev or any(e["type"] == "cancel" and e["ref"] == seq for e in evs):
                 return {"error": "item not found (already edited or cancelled?)"}
+            free = free or (price is None and self.free)  # "Print as FREE" while the FREE button is on
             try:
-                price = self.price if price is None else float(price)
+                price = 0.0 if free else self.price if price is None else float(price)
                 qty = ev["qty"] if qty is None else int(qty)
             except (TypeError, ValueError):
                 return {"error": "price and quantity must be numbers"}
-            if not (0 < price <= MAX_PRICE):
+            if not free and not (0 < price <= MAX_PRICE):
                 return {"error": "pick a price first" if price == 0 else "price out of range"}
             if not (0 < qty <= MAX_QTY):
                 return {"error": "quantity out of range"}
             self.store.add("cancel", ev["username"], ref=seq, extra={"reason": "edit"})
-            new = self.store.add("mine", ev["username"], ev["nickname"], price, qty, source="edit")
-        self.printq.submit(new["seq"], self._label(new["username"], new["nickname"], price, qty, new["seq"]))
+            new = self.store.add("mine", ev["username"], ev["nickname"], price, qty, source="edit",
+                                 extra={"free": True} if free else None)
+        self.printq.submit(new["seq"], self._label(new["username"], new["nickname"], price, qty, new["seq"], free))
         self.publish()
         return {"ok": new["seq"]}
 
@@ -281,7 +288,7 @@ class Core:
         r = self.mine(username, nickname, msg_id=msg_id, source="tiktok")
         if "ok" in r:  # tell every open screen who was just added (shown as a notification)
             self.publish(json.dumps({"pin": clean_handle(username), "nickname": nickname,
-                                     "price": self.price, "qty": self.qty}))
+                                     "price": self.price, "qty": self.qty, "free": self.free}))
         elif r["error"] != "duplicate":  # replays are expected; anything else is a lost pin
             log.warning("pin from @%s (%s) not added: %s", username, nickname, r["error"])
 
@@ -297,7 +304,8 @@ class Core:
         ev = next((e for e in self.store.events() if e["seq"] == seq and e["type"] == "mine"), None)
         if not ev:
             return {"error": "no such mine"}
-        self.printq.submit(seq, self._label(ev["username"], ev["nickname"], ev["price"], ev["qty"], seq))
+        self.printq.submit(seq, self._label(ev["username"], ev["nickname"], ev["price"], ev["qty"], seq,
+                                            self.store.is_free(ev)))
         return {"ok": True}
 
     def listen(self, handle):
@@ -390,7 +398,7 @@ def make_handler(core, token):
                 return self._json({"error": "unauthorized"}, 401)
             if p == "/api/board":
                 return self._json({"board": core.store.board(), "status": core.status,
-                                   "price": core.price, "qty": core.qty,
+                                   "price": core.price, "qty": core.qty, "free": core.free,
                                    "presets": core.store.get_config("presets", DEFAULT_PRESETS),
                                    "phone_url": core.phone_url(),
                                    "phone_url_ip": core.phone_url(by_ip=True),
@@ -412,7 +420,7 @@ def make_handler(core, token):
                 w.writerow(["username", "nickname", "items", "total", "unprinted"])
                 for c in core.store.board(live):
                     w.writerow([c["username"], c["nickname"],
-                                "; ".join(f"{i['price']:g}x{i['qty']}" for i in c["items"]),
+                                "; ".join(("FREE" if i["free"] else f"{i['price']:g}") + f"x{i['qty']}" for i in c["items"]),
                                 f"{c['total']:g}", sum(not i["printed"] for i in c["items"])])
                 b = buf.getvalue().encode("utf-8-sig")  # BOM so Excel reads nicknames right
                 started = core.store.session_started(live)
@@ -478,7 +486,8 @@ def make_handler(core, token):
                 r = {"ok": presets}
             elif p == "/api/price":
                 try:
-                    core.price, core.qty = float(d["price"]), int(d.get("qty", 1))
+                    free = bool(d.get("free"))  # the FREE button; any price button turns it off
+                    core.price, core.qty, core.free = 0.0 if free else float(d["price"]), int(d.get("qty", 1)), free
                 except (KeyError, ValueError):
                     return self._json({"error": "bad price"}, 400)
                 core.publish("status")
@@ -491,6 +500,8 @@ def make_handler(core, token):
                 r = core.edit(d.get("seq"))
             elif p == "/api/edit":
                 r = core.edit(d.get("seq"), d.get("price"), d.get("qty"))
+            elif p == "/api/free":  # a giveaway on purpose: ₱0, label says FREE
+                r = core.edit(d.get("seq"), qty=d.get("qty"), free=True)
             elif p == "/api/blacklist":
                 u = clean_handle(d.get("username"))
                 if not u:
