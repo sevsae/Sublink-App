@@ -42,13 +42,21 @@ h1{font-size:20px;margin:0}
 .dot.ok::before{background:var(--acc)}.dot.bad::before{background:var(--bad)}.dot.wait::before{background:var(--warn)}
 main{padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
 .grid{display:grid;gap:16px;grid-template-columns:1fr}
-@media(min-width:900px){.grid{grid-template-columns:360px 1fr;align-items:start}.side{position:sticky;top:84px}}
+@media(min-width:900px){.grid{grid-template-columns:var(--side-w,360px) 1fr;align-items:start}.side{position:sticky;top:84px}}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:16px}
 .panel h2{font-size:14px;margin:0 0 10px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{min-width:calc(64px*var(--cs,1));font-weight:600;font-size:calc(16px*var(--cs,1));padding:0 calc(14px*var(--cs,1));
   min-height:max(44px,calc(44px*var(--cs,1)))} /* never below 44px tall: still easy to tap */
 .chips{gap:calc(8px*var(--cs,1))}
+.chips.cw .chip{width:var(--bw);min-width:0;padding:0 4px} /* Customize: fixed button width */
+.chips.chh .chip{min-height:var(--bh)}                     /* Customize: taller buttons */
+.gear{min-height:34px;min-width:34px;padding:0;font-size:18px;line-height:1;color:var(--mut)}
+.gear[aria-expanded="true"]{color:var(--acc-fg);background:var(--acc);border-color:var(--acc)}
+.look{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px;display:grid;gap:10px}
+.look label{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:13px;color:var(--mut)}
+.look output{color:var(--fg);font-weight:600}
+.look input[type=range]{grid-column:1/-1;width:100%;min-height:28px;padding:0;border:0;background:none;accent-color:var(--acc)}
 .ph{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.ph h2{margin:0}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{min-height:32px;min-width:36px;padding:0 8px;font-size:13px;border:0;border-radius:0;background:transparent;color:var(--mut)}
@@ -200,9 +208,19 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
   <div class="panel">
     <div class="ph">
       <h2>Price</h2>
-      <div class="seg" id="chipSize" role="group" aria-label="Price button size">
-        <button data-sz="s" aria-label="Small buttons">S</button><button data-sz="m" aria-label="Medium buttons">M</button><button data-sz="l" aria-label="Large buttons">L</button><button data-sz="xl" aria-label="Extra large buttons">XL</button>
+      <div class="row" style="gap:6px">
+        <div class="seg" id="chipSize" role="group" aria-label="Price button text size">
+          <button data-sz="s" aria-label="Small buttons">S</button><button data-sz="m" aria-label="Medium buttons">M</button><button data-sz="l" aria-label="Large buttons">L</button><button data-sz="xl" aria-label="Extra large buttons">XL</button>
+        </div>
+        <button class="gear" id="lkOpen" aria-label="Customize the price buttons" aria-expanded="false" title="Customize">⚙</button>
       </div>
+    </div>
+    <div class="look" id="priceLook" hidden>
+      <label>Panel width <output id="lkPanelV"></output><input type="range" id="lkPanel" min="280" max="640" step="10"></label>
+      <label>Button width <output id="lkWV"></output><input type="range" id="lkW" min="40" max="200" step="4"></label>
+      <label>Button height <output id="lkHV"></output><input type="range" id="lkH" min="44" max="120" step="2"></label>
+      <p class="hint" style="margin:0">S / M / L / XL sets the text size. Panel width applies on wide screens (PC, tablet sideways). Saved on this device only.</p>
+      <div class="row" style="justify-content:flex-end"><button class="ghost" id="lkReset">Reset</button><button class="p" id="lkDone">Done</button></div>
     </div>
     <div class="chips" id="chips" role="group" aria-label="Price presets"></div>
     <div class="row" style="margin-top:10px">
@@ -448,6 +466,24 @@ function setChipSize(sz){
 $('chipSize').onclick=e=>{const b=e.target.closest('[data-sz]');if(b)setChipSize(b.dataset.sz)};
 let _sz='m';try{_sz=localStorage.getItem('chipSize')||'m'}catch(e){}
 setChipSize(_sz);
+// Customize (⚙): price panel width and price button width/height, per device. Width 40 = automatic.
+const LOOK_DEF={panel:360,w:40,h:44};
+let look={...LOOK_DEF};try{look={...LOOK_DEF,...JSON.parse(localStorage.getItem('priceLook')||'{}')}}catch(e){}
+function applyLook(){
+  document.documentElement.style.setProperty('--side-w',look.panel+'px');
+  const c=$('chips');
+  c.classList.toggle('cw',look.w>40);c.style.setProperty('--bw',look.w+'px');
+  c.classList.toggle('chh',look.h>44);c.style.setProperty('--bh',look.h+'px');
+  $('lkPanel').value=look.panel;$('lkW').value=look.w;$('lkH').value=look.h;
+  $('lkPanelV').textContent=look.panel+' px';$('lkWV').textContent=look.w>40?look.w+' px':'Auto';$('lkHV').textContent=look.h+' px';
+  try{localStorage.setItem('priceLook',JSON.stringify(look))}catch(e){}
+}
+for(const [id,k] of [['lkPanel','panel'],['lkW','w'],['lkH','h']])$(id).oninput=e=>{look[k]=+e.target.value;applyLook()};
+$('lkReset').onclick=()=>{look={...LOOK_DEF};applyLook()};
+const showLook=open=>{$('priceLook').hidden=!open;$('lkOpen').setAttribute('aria-expanded',open)};
+$('lkOpen').onclick=()=>showLook($('priceLook').hidden);
+$('lkDone').onclick=()=>showLook(false);
+applyLook();
 try{$('manualAdd').open=localStorage.getItem('manualAdd')==='open'}catch(e){}
 $('manualAdd').ontoggle=()=>{try{localStorage.setItem('manualAdd',$('manualAdd').open?'open':'closed')}catch(e){}
   if($('manualAdd').open&&matchMedia('(hover:hover)').matches)$('u').focus()};
