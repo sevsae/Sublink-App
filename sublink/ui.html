@@ -279,23 +279,6 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
     </button>
   </div>
 
-  <div class="panel">
-    <h2>Connect a phone</h2>
-    <p class="hint" id="phoneOff" style="margin:0">Phone access is off, or the PC isn't on Wi-Fi yet.</p>
-    <div id="phoneOn" hidden>
-      <label class="hint" for="phoneUrl">Phone link (iPhone and Android)</label>
-      <div class="row" style="margin:4px 0 0"><input id="phoneUrl" readonly><button class="copy" data-copy="phoneUrl">Copy</button></div>
-      <ol class="hint" style="padding-left:18px;margin:10px 0 0">
-        <li>Send the link to the phone. It must be on the same Wi-Fi as this PC.</li>
-        <li><b>iPhone:</b> Safari, Share ⎙ → <b>Add to Home Screen</b>. <b>Android:</b> Chrome, ⋮ → <b>Add to Home screen</b>. The SubLink icon then opens it like an app.</li>
-      </ol>
-      <p class="hint">This link uses the PC's name, so it keeps working after the PC restarts. Only share it with your team: anyone on your Wi-Fi with the link can use SubLink.</p>
-      <div id="phoneIpBox" hidden>
-        <label class="hint" for="phoneUrlIp">Backup link, only if the phone can't open the one above (older Android). It changes when the PC restarts.</label>
-        <div class="row" style="margin:4px 0 0"><input id="phoneUrlIp" readonly><button class="copy" data-copy="phoneUrlIp">Copy</button></div>
-      </div>
-    </div>
-  </div>
 
   <div class="panel">
     <h2>Live session</h2>
@@ -418,11 +401,6 @@ $('prSave').onclick=async()=>{
   toast(r.error||'Printer saved');
 };
 $('prTest').onclick=async()=>{const r=await api('/api/testprint',{});toast(r.error||'Test label sent')};
-document.querySelectorAll('button.copy').forEach(b=>b.onclick=async()=>{
-  const i=$(b.dataset.copy);
-  try{await navigator.clipboard.writeText(i.value)}catch(e){i.select();document.execCommand('copy')} // clipboard API needs https/localhost
-  toast('Phone link copied');
-});
 $('bgToggle').onchange=e=>{bgOn=e.target.checked;document.documentElement.classList.toggle('bg-on',bgOn);
   try{localStorage.setItem('bg',bgOn?'on':'off')}catch(err){}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -797,7 +775,6 @@ async function load(){
   if(d.error==='unauthorized'){$('board').innerHTML='<p class="empty">Open the link shown in the SubLink window on the PC (it contains the access key).</p>';return}
   if(d.error)return;
   state=d;presets=d.presets||[];renderTop();renderBoard();renderPairs(d.pairing||[]);
-  $('phoneOn').hidden=!d.phone_url;$('phoneOff').hidden=!!d.phone_url;
   // Shared settings follow the PC on every screen, except a field someone is typing in right now.
   const idle=el=>document.activeElement!==el;
   if(idle($('h')))$('h').value=d.tiktok_handle?'@'+d.tiktok_handle:'';
@@ -805,9 +782,6 @@ async function load(){
   if(view==='setup')renderBt();
   if(idle($('prW'))&&idle($('prH'))&&d.printer_size)[$('prW').value,$('prH').value]=d.printer_size;
   if(!$('ttSwitch').hasAttribute('aria-busy'))setSwitch(!!d.tiktok_on); // the PC is the truth: every device shows the same
-  if(d.phone_url&&$('phoneUrl').value!==d.phone_url)$('phoneUrl').value=d.phone_url;
-  $('phoneIpBox').hidden=!d.phone_url_ip||d.phone_url_ip===d.phone_url;
-  if(d.phone_url_ip&&$('phoneUrlIp').value!==d.phone_url_ip)$('phoneUrlIp').value=d.phone_url_ip;
   if(view==='mines')loadMines();
   if(view==='prices'&&!$('plist').contains(document.activeElement))renderPrices(); // not while she's typing a price
 }

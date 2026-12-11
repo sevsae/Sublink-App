@@ -10,8 +10,10 @@ SubLink - setup
 3. SubLink opens in your browser. Then:
    - Setup tab > Printer: pick your label printer, set the label size, press Test print.
    - Setup tab > TikTok auto-capture: type your @handle and switch it ON.
-   - Setup tab > Connect a phone: send the phone link to your phone
-     (iPhone: Safari > Share > Add to Home Screen).
+   - Android phone/tablet: install the SubLink app (SubLink-Tablet.apk), open it,
+     and tap Allow when SubLink on the PC asks. It connects by itself after that.
+   - iPhone: open the phone link from %LOCALAPPDATA%\SubLink\links.txt in Safari,
+     then Share > Add to Home Screen.
 
 To open SubLink later: double-click the SubLink icon.
 To remove it: run uninstall.cmd from the SubLink folder in your programs.

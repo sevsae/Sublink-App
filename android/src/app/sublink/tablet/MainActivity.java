@@ -600,8 +600,9 @@ public class MainActivity extends Activity {
         title.setText("Connect with a link");
         code.setVisibility(View.GONE);
         message.setText(error != null ? error
-                : "On the PC, open SubLink → Setup → Connect a phone and send the Phone link to this tablet "
-                + "(Messenger, email…). Tap the link and choose SubLink, or copy it and paste it here.");
+                : "Only needed if the search can't find the PC. On the PC, type %LOCALAPPDATA%\\SubLink in "
+                + "File Explorer, open links.txt and send the phone link to this tablet (Messenger, email…). "
+                + "Tap the link and choose SubLink, or copy it and paste it here.");
         linkBox.setVisibility(View.VISIBLE);
         paste.setVisibility(View.VISIBLE);
         primary.setText("Connect");
