@@ -361,7 +361,9 @@ class T(unittest.TestCase):
                 self.assertLessEqual(len(lines), 2, msg)                     # a long name: 2 lines at most
                 self.assertEqual("".join(lines), "@" + u, msg)               # nothing cut off
                 (bx, by, bw, bh), = [tuple(map(int, m)) for m in re.findall(rb"BITMAP (\d+),(\d+),(\d+),(\d+),0,", data)]
-                self.assertEqual(by + bh, H - 12, msg)                       # the price tag sits on the bottom line
+                self.assertGreater(by, max(int(r[1]) for r in rows), msg)    # the price tag is the last row
+                top, bottom = int(rows[0][1]), H - (by + bh)
+                self.assertLessEqual(abs(top - bottom), 2, msg)              # block centred: no gap in the middle
                 self.assertLessEqual(abs(W - bw * 8 - 2 * bx), 8, msg)       # centred
                 self.assertLessEqual(bx + bw * 8, W, msg)
                 self.assertNotIn("#1234", tspl)                              # no order number

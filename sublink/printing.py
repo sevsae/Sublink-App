@@ -264,19 +264,20 @@ def _bitmap_label(username, nickname, price, qty, width_mm, height_mm, free=Fals
             draw.text((x, y), piece, font=font(key, px), fill=0, anchor="lt")
             x += font(key, px).getlength(piece)
 
-    y = MARGIN
+    amount = _amount(price, qty, free)
+    tag = _price_tag(amount, ph, w, filled=price > 0 or free)
+    y = _block_top(H, len(lines), nh, kh if nickname else 0, tag.height if tag else ph)
     for line in lines:
         put(line, True, nh, y)
         y += nh + _line_gap(nh)
     y += ROW_GAP - _line_gap(nh)
     if nickname:
         put(fit(nickname, False, kh), False, kh, y)
-    amount = _amount(price, qty, free)
-    tag = _price_tag(amount, ph, w, filled=price > 0 or free)
+        y += kh + ROW_GAP
     if tag:
-        img.paste(tag.convert("L"), ((W - tag.width) // 2, H - MARGIN - tag.height))
+        img.paste(tag.convert("L"), ((W - tag.width) // 2, y))
     else:
-        put(fit(amount, True, ph), True, ph, H - MARGIN - ph)
+        put(fit(amount, True, ph), True, ph, y)
     pic = img.point(lambda v: 255 if v > 140 else 0).convert("1")  # sharp black & white, no grey
     if pic.width % 8:
         pic = pic.crop((0, 0, (pic.width + 7) // 8 * 8, pic.height))  # whole bytes per row (pads white)
@@ -302,23 +303,33 @@ def _text_label(username, nickname, price, qty, width_mm=50, height_mm=30, free=
         if bold:  # the same text 1 dot to the right: built-in fonts have no bold, this fakes it
             out.append(f'TEXT {x + 1},{y},"{f}",0,{mx},{my},"{s}"')
 
-    y = MARGIN
-    for line in _wrap("@" + _ascii(username, 24), (w - 1) // nw):
+    lines = _wrap("@" + _ascii(username, 24), (w - 1) // nw)
+    nick = _ascii(nickname, min(NICK_LEN, w // kw)).strip() if nickname else ""
+    amount = _ascii(_amount(price, qty, free), (w - 1) // pw)
+    tag = _price_tag(amount, ph, w, filled=price > 0 or free)  # the price: its own font, as a tag
+    y = _block_top(H, len(lines), nh, kh if nick else 0, tag.height if tag else ph)
+    for line in lines:
         text(name_f, y, line, bold=True)
         y += nh + _line_gap(nh)
     y += ROW_GAP - _line_gap(nh)
-    nick = _ascii(nickname, min(NICK_LEN, w // kw)).strip() if nickname else ""
     if nick:
         text(nick_f, y, nick)
-    amount = _ascii(_amount(price, qty, free), (w - 1) // pw)
-    tag = _price_tag(amount, ph, w, filled=price > 0 or free)  # the price: its own font, as a tag
+        y += kh + ROW_GAP
     parts = [s.encode("ascii") for s in out]
     if tag:
-        parts.append(_bitmap_cmd((W - tag.width) // 2, H - MARGIN - tag.height, tag))
+        parts.append(_bitmap_cmd((W - tag.width) // 2, y, tag))
     else:  # no Pillow / fonts: the printer's font, bold
-        text(price_f, H - MARGIN - ph, amount, bold=True)
+        text(price_f, y, amount, bold=True)
         parts += [s.encode("ascii") for s in out[len(parts):]]
     return b"\r\n".join(parts + [b"PRINT 1,1", b""])
+
+
+def _block_top(H, name_lines, nh, nick_h, price_h):
+    """Where the name/nickname/price block starts so it sits in the middle of the label: the spare
+    space goes evenly above and below it, not between the rows."""
+    block = name_lines * nh + (name_lines - 1) * _line_gap(nh) + (ROW_GAP + nick_h if nick_h else 0) \
+        + ROW_GAP + price_h
+    return max(MARGIN, (H - block) // 2)
 
 
 class DryRun:
