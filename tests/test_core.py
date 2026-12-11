@@ -425,6 +425,11 @@ class T(unittest.TestCase):
             self.assertEqual(call("/api/pair/answer", {"id": pid, "allow": True})[0], 200)
             self.assertEqual(json.loads(call(f"/api/pair?id={pid}", token="")[1])["token"], "tok")
             self.assertEqual(call("/api/pair", {"device": "x"}, token="", host="evil.com")[0], 401)
+            self.assertEqual(call("/api/paid", {"orders": []}, token="x")[0], 401)       # the key is needed
+            self.assertTrue(json.loads(call("/api/paid", {"orders": []})[1])["ok"])
+            self.assertEqual(call("/api/paid", {"orders": "nope"})[0], 400)
+            self.assertIn("unpaid", json.loads(call("/api/paid")[1]))
+            self.assertIn("paid", json.loads(call("/api/board")[1]))
             self.assertEqual(json.loads(call("/api/printjob?wait=0")[1]), {"use": False})  # PC prints itself
             self.assertEqual(call("/api/printjob?wait=0", token="x")[0], 401)
             self.core.choose_printer("@tablet", 50, 30)
@@ -497,6 +502,50 @@ class T(unittest.TestCase):
         self.assertFalse(t.done("nope", True))
         self.assertEqual(base64.b64decode(base64.b64encode(job[1])), job[1])
         self.core.choose_printer("", 30, 20)
+
+    def test_paid_orders_match_buyers_of_this_live(self):
+        from sublink.paid import masked_match, money
+        self.assertTrue(masked_match("j**********o", "jessa_mae.go"))            # j + 10 hidden + o = 12
+        self.assertFalse(masked_match("j**********o", "jessa_go"))               # wrong length
+        self.assertFalse(masked_match("j**********o", "kessa_mae.go"))           # wrong first letter
+        self.assertFalse(masked_match("", "ana"))
+        self.assertEqual(money("₱1,233.32"), 1233.32)
+        self.core.mine("@jessa_mae.go", "Jess", price=200)
+        self.core.mine("@ana_k", "Ana", price=150)
+        self.core.mine("@anna.k", "Anna", price=99)                               # same a....k? no: different length
+        started = self.core.store.session_started()
+        now = time.time()
+        orders = [
+            {"id": "587723014238340978", "live": True, "buyer": "j**********o", "total": "₱233.32", "ts": now},
+            {"id": "587723014238340979", "live": False, "buyer": "a***k", "total": "₱150", "ts": now},   # not a LIVE order
+            {"id": "587723014238340980", "live": True, "buyer": "a***k", "total": "₱150", "ts": started - 7200},  # earlier live
+            {"id": "587723014238340981", "live": True, "buyer": "z****z", "total": "₱99", "ts": now},   # nobody on the board
+            {"id": "not-an-id", "live": True, "buyer": "a***k", "total": "1"},
+        ]
+        self.assertTrue(self.core.paid.update(orders))
+        self.assertFalse(self.core.paid.update(orders))                           # nothing new the second time
+        s = self.core.paid.summary()
+        self.assertEqual([b["username"] for b in s["paid"]], ["jessa_mae.go"])
+        self.assertEqual(s["paid"][0]["paid"], 233.32)
+        self.assertEqual(sorted(b["username"] for b in s["unpaid"]), ["ana_k", "anna.k"])
+        self.assertEqual([o["mask"] for o in s["unmatched"]], ["z****z"])
+        self.assertTrue(s["online"])
+        self.assertEqual(self.core.paid.update([{"id": "587723014238340982", "live": True, "buyer": "a***k",
+                                                 "total": "150", "ts": now}]), True)
+        self.assertIn("ana_k", [b["username"] for b in self.core.paid.summary()["paid"]])  # a + 3 + k = ana_k
+        # a revealed full name is an exact match, even where the masked name would fit two buyers
+        self.core.mine("@anna_k", "Anna K", price=99)                             # a****k: same as... a + 4 + k
+        self.assertTrue(self.core.paid.update([{"id": "587723014238340983", "live": True, "buyer": "a****k",
+                                                "username": "@Anna_K", "total": "99", "ts": now}]))
+        s = self.core.paid.summary()
+        self.assertEqual([o["user"] for b in s["paid"] if b["username"] == "anna_k" for o in b["orders"]], ["anna_k"])
+        self.assertFalse(any(o.get("guess") for b in s["paid"] for o in b["orders"] if o["user"]))
+        self.assertTrue(self.core.paid.update([{"id": "587723014238340981", "live": True, "buyer": "z****z",
+                                                "username": "zedzed", "total": "99", "ts": now}]))  # name came later
+        self.assertEqual([o["user"] for o in self.core.paid.summary()["unmatched"]], ["zedzed"])
+        self.assertLessEqual(self.core.paid.since(), self.core.store.session_started())
+        self.core.store.start_session()
+        self.assertEqual(self.core.paid.summary()["paid"], [])                   # a new live starts empty
 
     def test_tablet_pairing(self):
         self.core.token = "k" * 22

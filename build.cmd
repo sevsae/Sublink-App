@@ -25,3 +25,9 @@ copy /y "installer\README.txt" "%B%\dist\SubLink\" >nul
 if not exist release mkdir release
 powershell -NoProfile -Command "Compress-Archive -Path '%B%\dist\SubLink' -DestinationPath 'release\SubLink-Windows.zip' -Force"
 echo Built: %CD%\release\SubLink-Windows.zip
+
+rem The Chrome extension for the Paid tab, as a folder named SubLink-Chrome-Extension inside the zip.
+if exist "%B%\ext" rmdir /s /q "%B%\ext"
+robocopy "extension" "%B%\ext\SubLink-Chrome-Extension" /E /NFL /NDL /NJH /NJS /NP >nul
+powershell -NoProfile -Command "Compress-Archive -Path '%B%\ext\SubLink-Chrome-Extension' -DestinationPath 'release\SubLink-Chrome-Extension.zip' -Force"
+echo Built: %CD%\release\SubLink-Chrome-Extension.zip

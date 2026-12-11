@@ -25,11 +25,20 @@ open **Setup** → **This tablet's Bluetooth printer** → **Find printers**, pi
 **Print labels here**. Every label (from TikTok, the PC or any phone) then prints on it. Keep the app open
 during the live.
 
+**Paid tab (who checked out in TikTok Shop):** install the Chrome extension once on the PC: unzip
+`SubLink-Chrome-Extension.zip`, open `chrome://extensions`, turn on **Developer mode**, **Load unpacked**,
+pick the folder. Click its toolbar icon → **Connect to SubLink** → **Allow** on SubLink. During the live keep
+TikTok Shop's **To ship** page open in Chrome: the Paid tab and the green **Paid** badges update every 30 s.
+The extension never changes your orders: it clicks TikTok's eye button once per LIVE order of the current
+live to show the full @username (can be turned off in its popup). If a name can't be shown, SubLink matches
+the masked name's first and last letter and length to buyers of the current live.
+
 **iPhone:** open the phone link from `links.txt` in `%LOCALAPPDATA%\SubLink` on the PC in Safari, then Share → **Add to Home Screen**.
 
 ## Build
 
 - PC app: `build.cmd` (Python 3.12 environment in `%LOCALAPPDATA%\SubLink-build`, see `requirements.txt`) → `release\SubLink-Windows.zip`
+- Chrome extension: the `extension` folder (zipped into `release\SubLink-Chrome-Extension.zip` by `build.cmd`)
 - Tablet app: `build-android.cmd` (Java 17 + Android SDK build-tools 34 in the same folder) → `release\SubLink-Tablet.apk`
 - Tests: `python -m unittest discover tests`
 

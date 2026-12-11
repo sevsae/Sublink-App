@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from .listener import PinListener
+from .paid import Paid
 from . import printing
 from .printing import DryRun, PrintQueue, TabletPrinter, WindowsRaw, label
 from .store import Store, clean_handle
@@ -110,6 +111,7 @@ class Core:
         self.dryrun = DryRun(os.path.join(data_dir, "labels"))
         self.printq = PrintQueue(self.dryrun, self._printed)
         self.tablet = TabletPrinter()  # a phone/tablet with a Bluetooth printer, via the SubLink app
+        self.paid = Paid(self.store)  # TikTok Shop orders from the SubLink Chrome extension
         saved = self.store.get_config("printer", {})  # chosen in Setup; survives restarts
         self.label_size = tuple(saved.get("size", (50, 30)))
         self.label_flip = bool(saved.get("flip"))  # printer feeds labels the other way: turn them round
@@ -412,7 +414,9 @@ def make_handler(core, token):
             if not self._auth():
                 return self._json({"error": "unauthorized"}, 401)
             if p == "/api/board":
-                return self._json({"board": core.store.board(), "status": core.status_now(),
+                board = core.store.board()
+                return self._json({"board": board, "status": core.status_now(),
+                                   "paid": [b["username"] for b in core.paid.summary(board)["paid"]],
                                    "price": core.price, "qty": core.qty, "free": core.free,
                                    "presets": core.store.get_config("presets", DEFAULT_PRESETS),
                                    "phone_url": core.phone_url(),
@@ -426,6 +430,8 @@ def make_handler(core, token):
                 return self._json({"lives": core.store.lives()})
             if p == "/api/mines":
                 return self._json({"mines": core.store.mines(live)})
+            if p == "/api/paid":  # the Paid tab: who paid in TikTok Shop during this live
+                return self._json(core.paid.summary())
             if p == "/api/printjob":  # the SubLink app with a Bluetooth printer asks for the next label
                 if core.printq.backend is not core.tablet:
                     return self._json({"use": False})  # this PC prints the labels itself
@@ -483,7 +489,7 @@ def make_handler(core, token):
         def do_POST(self):
             if not self._ok_host():
                 return self._json({"error": "unauthorized"}, 401)
-            n = min(int(self.headers.get("Content-Length") or 0), 4096)
+            n = min(int(self.headers.get("Content-Length") or 0), 65536)  # a page of 100 orders fits
             try:
                 d = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
@@ -494,6 +500,13 @@ def make_handler(core, token):
                 return self._json(r, 429 if "error" in r else 200)
             if not self._auth():
                 return self._json({"error": "unauthorized"}, 401)
+            if p == "/api/paid":  # the SubLink Chrome extension sends the "To ship" orders it reads
+                orders = d.get("orders")
+                if not isinstance(orders, list):
+                    return self._json({"error": "orders must be a list"}, 400)
+                if core.paid.update(orders):
+                    core.publish("status")  # every screen updates its Paid tab / badges
+                return self._json({"ok": True, "since": core.paid.since()})  # reveal names from then on
             if p == "/api/printjob/done":  # the app printed it (ok) or its printer failed
                 return self._json({"ok": core.tablet.done(d.get("id"), d.get("ok"))})
             if p == "/api/pair/answer":

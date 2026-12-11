@@ -158,6 +158,24 @@ button.quiet{color:var(--mut)}button.quiet:hover{color:var(--bad);border-color:v
 .tag.ok{color:var(--mut);background:transparent;border:1px solid var(--line)}
 .tag.warn{color:var(--warn);background:transparent;border:1px solid var(--warn)}
 .tag.bad{color:var(--bad);background:transparent;border:1px solid var(--bad)}
+.tag.paid{color:#fff;background:#1f9d55;font-weight:600}
+.tabs .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:99px;background:#1f9d55;color:#fff;font-size:12px;line-height:18px;text-align:center}
+.paidhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{font-size:13px;padding:6px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--mut)}
+.pill b{color:var(--fg)}.pill.ok{border-color:#1f9d55}.pill.ok b{color:#1f9d55}
+.stat.warn b{color:var(--warn)}
+.paidcols{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:760px){.paidcols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+#vPaid .panel{margin-bottom:16px}
+#paidSetup summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}.paidcols .panel{margin-bottom:0}
+.plist2{list-style:none;margin:0;padding:0}
+.plist2 li{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.plist2 li:first-child{border-top:0}
+.plist2 .who{font-weight:700;word-break:break-all}.plist2 .nk{color:var(--mut);font-size:13px}
+.plist2 .amt{font-weight:700;white-space:nowrap;text-align:right}
+.plist2 .sub{grid-column:1/-1;color:var(--mut);font-size:12px}
+.plist2 li.empty{display:block;color:var(--mut);padding:10px 0}
 .cardfoot{display:flex;justify-content:flex-end;margin-top:2px}
 .cardfoot button{min-height:28px;font-size:12px;padding:0 6px}
 .empty{color:var(--mut);text-align:center;padding:40px 0}
@@ -211,6 +229,7 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
 <nav class="wrap tabs" aria-label="Sections">
   <a href="#live" data-tab="live">Live</a>
   <a href="#mines" data-tab="mines">All mines</a>
+  <a href="#paid" data-tab="paid">Paid <b class="badge" id="paidCount" hidden></b></a>
   <a href="#prices" data-tab="prices">Prices</a>
   <a href="#setup" data-tab="setup">Setup</a>
 </nav></header>
@@ -281,6 +300,31 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
   </div>
   <p class="hint" id="mpast" hidden style="margin:-4px 0 10px">Saved live: you can look and export, but not change it.</p>
   <div id="mines"></div>
+</section>
+
+<section id="vPaid" hidden>
+  <div class="paidhead">
+    <p class="stat" id="paidStat" style="margin:0;flex:1">TikTok Shop <b id="paidConn">not connected</b></p>
+    <div class="pills" aria-live="polite"><span class="pill ok">Paid <b id="paidN">0</b></span><span class="pill">Not yet <b id="unpaidN">0</b></span><span class="pill">Paid ₱<b id="paidSum">0</b></span></div>
+  </div>
+  <p class="hint" id="paidHelp" style="margin:8px 0 14px">Buyers of this live who checked out in TikTok Shop. The SubLink Chrome extension reads your seller centre's <b>To ship</b> page while it's open in Chrome, shows the full names of this live's orders, and updates this every 30 seconds.</p>
+  <div class="paidcols">
+    <div class="panel"><h2>Paid</h2><ul class="plist2" id="paidList"></ul></div>
+    <div class="panel"><h2>Not paid yet</h2><ul class="plist2" id="unpaidList"></ul></div>
+  </div>
+  <div class="panel" id="unmatchedBox" hidden><h2>Paid, but no buyer on the board</h2>
+    <p class="hint" style="margin:0 0 8px">Not on this live's board (or the name couldn't be shown). Check these by hand: the order number is in TikTok Shop.</p>
+    <ul class="plist2" id="unmatchedList"></ul></div>
+  <details class="panel" id="paidSetup">
+    <summary>Set up the Chrome extension (once)</summary>
+    <ol class="hint" style="padding-left:18px;margin:6px 0 0;line-height:1.6">
+      <li>Download <b>SubLink-Chrome-Extension.zip</b> from the SubLink release page and unzip it.</li>
+      <li>In Chrome, open <b>chrome://extensions</b>, switch on <b>Developer mode</b> (top right), click <b>Load unpacked</b> and pick the unzipped <b>SubLink-Chrome-Extension</b> folder.</li>
+      <li>Click the SubLink icon in Chrome's toolbar → <b>Connect to SubLink</b>, then tap <b>Allow</b> here when SubLink asks (same code on both).</li>
+      <li>During the live, keep TikTok Shop's <b>To ship</b> page open in a Chrome tab (the extension's <b>Open To ship page</b> button). Set it to <b>100/page</b> at the bottom if you get more than 20 orders.</li>
+    </ol>
+    <p class="hint">It never changes your orders: it only clicks TikTok's eye button once per LIVE order of this live to show the full name (you can turn that off in the extension). It reloads that tab once a minute while you're not using it, but not while Quick Tag is tagging.</p>
+  </details>
 </section>
 
 <section id="vPrices" hidden>
@@ -735,7 +779,7 @@ function renderBoard(){
   const q=$('q').value.trim().toLowerCase().replace(/^@/,'');
   const cards=state.board.filter(c=>(!q||c.username.includes(q)||(c.nickname||'').toLowerCase().includes(q))&&(!onlyUnp||c.items.some(i=>!i.printed)));
   $('board').innerHTML=cards.map(c=>`<article class="card ${c.blacklisted?'bl':''} ${c.last>lastSeq&&lastSeq?'new':''}">
-    <div class="ch"><span class="u">@${esc(c.username)}</span><span class="t">${peso(c.total)}</span></div>
+    <div class="ch"><span class="u">@${esc(c.username)}${(state.paid||[]).includes(c.username)?' <span class="tag paid" title="Checked out in TikTok Shop">✓ Paid</span>':''}</span><span class="t">${peso(c.total)}</span></div>
     <div class="nick">${c.nickname?esc(c.nickname)+' · ':''}${c.items.length} item${c.items.length>1?'s':''}</div>
     ${c.blacklisted?'<span class="tag bad">Blacklisted</span>':''}
     <ul class="items">${c.items.map(itemRow).join('')}</ul>
@@ -798,11 +842,29 @@ $('mq').oninput=renderMines;$('mf').onchange=renderMines;
 
 // ---- tabs: #live (seller's phone), #mines and #prices (admin on the PC) ----------
 let view='live';
+// ---- Paid tab: TikTok Shop checkouts of this live (sent by the SubLink Chrome extension) ----
+const ago=ts=>{const m=Math.round((Date.now()/1000-ts)/60);return m<1?'just now':m<60?m+' min ago':tm(ts)};
+async function loadPaid(){
+  const d=await api('/api/paid');if(d.error)return;
+  $('paidConn').textContent=d.online?'connected · updated '+ago(d.seen):d.seen?'not updating (last '+ago(d.seen)+'): open the To ship page in Chrome':'not connected yet: install the SubLink extension in Chrome';
+  $('paidStat').classList.toggle('warn',!d.online);
+  if(!d.seen)$('paidSetup').open=true; // never connected: show the steps
+  $('paidN').textContent=d.paid.length;$('unpaidN').textContent=d.unpaid.length;
+  $('paidSum').textContent=d.paid.reduce((n,b)=>n+b.paid,0).toLocaleString(undefined,{maximumFractionDigits:2});
+  const who=b=>`<span><span class="who">@${esc(b.username)}</span>${b.nickname?` <span class="nk">${esc(b.nickname)}</span>`:''}</span>`;
+  $('paidList').innerHTML=d.paid.map(b=>`<li>${who(b)}<span class="amt">${peso(b.paid)}${b.orders.some(o=>o.guess)?' <span class="tag warn" title="Another buyer has a similar name: check in TikTok Shop">check</span>':''}</span>
+    <span class="sub">${b.orders.length} order${b.orders.length>1?'s':''} · board ${peso(b.total)} · ${b.items} item${b.items>1?'s':''}</span></li>`).join('')||'<li class="empty">Nobody yet.</li>';
+  $('unpaidList').innerHTML=d.unpaid.map(b=>`<li>${who(b)}<span class="amt">${peso(b.total)}</span><span class="sub">${b.items} item${b.items>1?'s':''} on the board</span></li>`).join('')||'<li class="empty">Everyone has paid.</li>';
+  $('unmatchedBox').hidden=!d.unmatched.length;
+  $('unmatchedList').innerHTML=d.unmatched.map(o=>`<li><span class="who">${o.user?'@'+esc(o.user):esc(o.mask)}</span><span class="amt">${peso(o.total)}</span><span class="sub">order ${esc(o.id)} · ${ago(o.ts)}</span></li>`).join('');
+}
+
 function showView(){
-  view=['mines','prices','setup'].includes(location.hash.slice(1))?location.hash.slice(1):'live';
-  $('vLive').hidden=view!=='live';$('vMines').hidden=view!=='mines';$('vPrices').hidden=view!=='prices';$('vSetup').hidden=view!=='setup';
+  view=['mines','paid','prices','setup'].includes(location.hash.slice(1))?location.hash.slice(1):'live';
+  $('vLive').hidden=view!=='live';$('vMines').hidden=view!=='mines';$('vPaid').hidden=view!=='paid';$('vPrices').hidden=view!=='prices';$('vSetup').hidden=view!=='setup';
   document.querySelectorAll('.tabs a').forEach(a=>{if(a.dataset.tab===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(view==='mines')loadMines();
+  if(view==='paid')loadPaid();
   if(view==='prices')renderPrices();
   if(view==='setup')loadPrinters();
 }
@@ -837,6 +899,7 @@ async function load(){
   if(d.error==='unauthorized'){$('board').innerHTML='<p class="empty">Open the link shown in the SubLink window on the PC (it contains the access key).</p>';return}
   if(d.error)return;
   state=d;presets=d.presets||[];renderTop();renderBoard();renderPairs(d.pairing||[]);
+  $('paidCount').hidden=!(d.paid||[]).length;$('paidCount').textContent=(d.paid||[]).length;
   // Shared settings follow the PC on every screen, except a field someone is typing in right now.
   const idle=el=>document.activeElement!==el;
   if(idle($('h')))$('h').value=d.tiktok_handle?'@'+d.tiktok_handle:'';
@@ -845,6 +908,7 @@ async function load(){
   if(idle($('prW'))&&idle($('prH'))&&d.printer_size)[$('prW').value,$('prH').value]=d.printer_size;
   if(!$('ttSwitch').hasAttribute('aria-busy'))setSwitch(!!d.tiktok_on); // the PC is the truth: every device shows the same
   if(view==='mines')loadMines();
+  if(view==='paid')loadPaid();
   if(view==='prices'&&!$('plist').contains(document.activeElement))renderPrices(); // not while she's typing a price
 }
 
