@@ -115,7 +115,7 @@ select{font:inherit;color:inherit;min-height:44px;padding:0 10px;border-radius:1
 .hint{font-size:13px;color:var(--mut);margin:8px 0 0}
 .toolbar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
 .toolbar input{flex:1;min-width:160px}
-.cards{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.cards{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));align-items:start} /* each card only as tall as its orders */
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
 .card.bl{border-color:var(--bad)}
 .card.new{animation:flash 1.2s ease-out}
@@ -126,19 +126,23 @@ select{font:inherit;color:inherit;min-height:44px;padding:0 10px;border-radius:1
 .nick{color:var(--mut);font-size:13px}
 /* One item = one small tile: amount + label status on the left, actions on the right (they drop
    below, still right-aligned, when the card is narrow). Unpriced items stand out in amber. */
-.items{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
-.it{border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;font-size:14px}
+/* Orders: one compact line each (amount, printed mark, icon buttons), divided by thin lines */
+.items{list-style:none;margin:8px 0 0;padding:0;display:grid}
+.it{border-top:1px solid var(--line);padding:5px 2px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:14px}
 .it .info{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
 .it .amt{font-weight:700;font-size:16px;white-space:nowrap}
 .it .x{font-weight:400;color:var(--mut);font-size:14px}
-.it .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
+.it .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin-left:auto}
+.it button.ic{width:36px;min-height:34px;padding:0;display:inline-grid;place-items:center;color:var(--mut)}
+.it button.ic:hover{color:var(--fg)}.it button.ic.quiet:hover{color:var(--bad);border-color:var(--bad)}
+.it .ok{color:var(--mut);font-size:13px}
 .it.free .amt{color:var(--acc)}
 .it button{min-height:36px;padding:0 12px;font-size:13px;white-space:nowrap}
-.it.np{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.it.np{border:1px solid var(--warn);border-radius:10px;margin:4px 0;padding:6px 8px;background:color-mix(in srgb,var(--warn) 10%,transparent)}
 .it.np .amt{color:var(--warn)}
 button.quiet{color:var(--mut)}button.quiet:hover{color:var(--bad);border-color:var(--bad)}
 /* Inline edit: labelled price box and a − / + quantity stepper (easy on a tablet) */
-.it.ed{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.it.ed{border:2px solid var(--acc);border-radius:10px;margin:4px 0;padding:8px 10px}
 .it .ef{display:flex;gap:10px;flex-wrap:wrap;width:100%}
 .it .ef label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut);flex:1 1 120px}
 .pin{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
@@ -154,8 +158,8 @@ button.quiet{color:var(--mut)}button.quiet:hover{color:var(--bad);border-color:v
 .tag.ok{color:var(--mut);background:transparent;border:1px solid var(--line)}
 .tag.warn{color:var(--warn);background:transparent;border:1px solid var(--warn)}
 .tag.bad{color:var(--bad);background:transparent;border:1px solid var(--bad)}
-.cardfoot{display:flex;justify-content:flex-end;margin-top:8px}
-.cardfoot button{min-height:32px;font-size:13px;padding:0 10px}
+.cardfoot{display:flex;justify-content:flex-end;margin-top:2px}
+.cardfoot button{min-height:28px;font-size:12px;padding:0 6px}
 .empty{color:var(--mut);text-align:center;padding:40px 0}
 .banner{background:var(--bad);color:#fff;padding:8px 16px;text-align:center;font-size:14px;display:none}
 .pair{background:var(--card);border-bottom:3px solid var(--acc);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;font-size:15px}
@@ -705,19 +709,27 @@ function itemRow(i){
   const priced=i.price>0||i.free;
   const free=`<button data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Free</button>`;
   const edit=(label,cls='')=>`<button class="${cls}" data-a="edit" data-s="${i.seq}" data-p="${i.price}" data-q="${i.qty}" aria-label="Edit item ${i.seq}">${label}</button>`;
-  const cancel=`<button class="ghost quiet" data-a="cancel" data-s="${i.seq}" aria-label="Cancel item ${i.seq}">Cancel</button>`;
+  const editIc=()=>edit(ICON.edit,'ghost ic').replace('aria-label=','title="Edit" aria-label=');
+  const cancel=`<button class="ghost quiet ic" data-a="cancel" data-s="${i.seq}" aria-label="Cancel item ${i.seq}" title="Cancel">${ICON.x}</button>`;
   if(!priced) return `<li class="it np">
-    <div class="info"><span class="amt">No price <span class="x">× ${i.qty}</span></span>${i.printed?'<span class="tag ok" title="The label has a blank price to write in">✓ Printed blank</span>':''}</div>
+    <div class="info"><span class="amt">No price <span class="x">× ${i.qty}</span></span>${i.printed?'<span class="ok" title="Printed with a blank price to write in">✓ blank</span>':''}</div>
     <div class="acts">${state.free
-      ?`<button class="p" data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Print as FREE</button>${edit('Edit')}`
+      ?`<button class="p" data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Print as FREE</button>${editIc()}`
       :state.price>0
-      ?`<button class="p" data-a="reprice" data-s="${i.seq}" aria-label="Give item ${i.seq} the selected price and print">Print at ${peso(state.price)}</button>${edit('Edit')}${free}`
+      ?`<button class="p" data-a="reprice" data-s="${i.seq}" aria-label="Give item ${i.seq} the selected price and print">Print at ${peso(state.price)}</button>${free}${editIc()}`
       :edit('Add price','p')+free}${cancel}</div></li>`;
   return `<li class="it ${i.free?'free':''}">
     <div class="info"><span class="amt">${i.free?'Free':peso(i.price)} <span class="x">× ${i.qty}</span></span>
-      <span class="tag ${i.printed?'ok':'warn'}">${i.printed?'✓ Printed':'Not printed'}</span></div>
-    <div class="acts">${edit('Edit')}<button data-a="reprint" data-s="${i.seq}" aria-label="Reprint item ${i.seq}">Reprint</button>${cancel}</div></li>`;
+      ${i.printed?'<span class="ok" title="Label printed" aria-label="Label printed">✓</span>':'<span class="tag warn">Not printed</span>'}</div>
+    <div class="acts">${editIc()}<button class="ghost ic" data-a="reprint" data-s="${i.seq}" aria-label="Reprint item ${i.seq}" title="Reprint">${ICON.print}</button>${cancel}</div></li>`;
 }
+// Small line icons for the order buttons (drawn here, so they look the same on every phone/PC).
+const svg=d=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON={
+  edit:svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  print:svg('<path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/>'),
+  x:svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+};
 function renderBoard(){
   const focusF=document.activeElement?.dataset?.f;
   const q=$('q').value.trim().toLowerCase().replace(/^@/,'');
