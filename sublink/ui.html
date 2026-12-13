@@ -765,7 +765,10 @@ box.onclick=async e=>{
   if(a==='save')return saveEdit();
   if(a==='cancel'&&!await ask('Cancel this item?',`${itemDesc(+b.dataset.s)} comes off the board and the buyer's total. It stays in the history under All mines → All.`,'Cancel item'))return;
   if(a==='joyjoy')return setJoyjoy(b.dataset.u,b.dataset.on==='1');
-  const r=await api('/api/'+a, b.dataset.s?{seq:+b.dataset.s}:{username:b.dataset.u});
+  const seqs=b.dataset.ss?b.dataset.ss.split(',').map(Number):b.dataset.s?[+b.dataset.s]:null;
+  let r={};
+  if(seqs){for(const seq of seqs){r=await api('/api/'+a,{seq});if(r.error)break}} // a merged "× 2" row: each of its items
+  else r=await api('/api/'+a,{username:b.dataset.u});
   if(a==='free'&&!r.error){editing=null;renderLists()}
   if(r.error)toast(r.error);else if(a==='reprint')toast('Reprinting…');else if(a==='reprice')toast('Priced and printing…');
   else if(a==='free')toast('Marked as free giveaway · printing label');
@@ -858,7 +861,20 @@ function renderTop(){
   $('prNow').textContent=(s.printer==='dry-run'?'no printer (labels saved as files)':s.printer)+(s.printer_error?' ⚠ '+s.printer_error:'');
   renderChips();
 }
+// The same buyer mining the same price again shows as one row ("Free × 2") instead of a new line.
+// Each mine stays its own record and label; edit and cancel act on the newest one, print / price on all.
+function groupItems(items){
+  const g=new Map();
+  for(const i of items){
+    const k=i.free?'free':i.price>0?'p'+i.price:'none', o=g.get(k);
+    if(!o){g.set(k,{...i,q1:i.qty,seqs:[i.seq]});continue}
+    o.qty+=i.qty;o.seqs.push(i.seq);o.printed=o.printed&&i.printed;
+    if(i.seq>o.seq)Object.assign(o,{seq:i.seq,q1:i.qty,ts:i.ts});
+  }
+  return [...g.values()];
+}
 function itemRow(i){
+  const ss=i.seqs&&i.seqs.length>1?` data-ss="${i.seqs.join(',')}"`:'';
   if(editing===i.seq) return `<li class="it ed">
     <div class="ef">
       <label>Price<span class="pin"><span>₱</span><input type="number" inputmode="decimal" min="1" data-f="price" value="${esc(editVals.price)}" aria-label="New price"></span></label>
@@ -866,21 +882,21 @@ function itemRow(i){
     </div>
     <div class="acts"><button class="ghost" data-a="close">Back</button><button data-a="free" data-s="${i.seq}" aria-label="Make item ${i.seq} a free giveaway">Free</button><button class="p" data-a="save" data-s="${i.seq}">Save &amp; print</button></div></li>`;
   const priced=i.price>0||i.free;
-  const free=`<button data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Free</button>`;
-  const edit=(label,cls='')=>`<button class="${cls}" data-a="edit" data-s="${i.seq}" data-p="${i.price}" data-q="${i.qty}" aria-label="Edit item ${i.seq}">${label}</button>`;
+  const free=`<button data-a="free" data-s="${i.seq}"${ss} aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Free</button>`;
+  const edit=(label,cls='')=>`<button class="${cls}" data-a="edit" data-s="${i.seq}" data-p="${i.price}" data-q="${i.q1??i.qty}" aria-label="Edit item ${i.seq}">${label}</button>`;
   const editIc=()=>edit(ICON.edit,'ghost ic').replace('aria-label=','title="Edit" aria-label=');
   const cancel=`<button class="ghost quiet ic" data-a="cancel" data-s="${i.seq}" aria-label="Cancel item ${i.seq}" title="Cancel">${ICON.x}</button>`;
   if(!priced) return `<li class="it np">
     <div class="info"><div class="l1"><span class="amt">No price <span class="x">× ${i.qty}</span></span>${i.printed?'<span class="ok" title="Printed with a blank price to write in">✓ blank</span>':''}</div>${minedAt(i.ts)}</div>
     <div class="acts">${state.free
-      ?`<button class="p" data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Print as FREE</button>${editIc()}`
+      ?`<button class="p" data-a="free" data-s="${i.seq}"${ss} aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Print as FREE</button>${editIc()}`
       :state.price>0
-      ?`<button class="p" data-a="reprice" data-s="${i.seq}" aria-label="Give item ${i.seq} the selected price and print">Print at ${peso(state.price)}</button>${free}${editIc()}`
+      ?`<button class="p" data-a="reprice" data-s="${i.seq}"${ss} aria-label="Give item ${i.seq} the selected price and print">Print at ${peso(state.price)}</button>${free}${editIc()}`
       :edit('Add price','p')+free}${cancel}</div></li>`;
   return `<li class="it ${i.free?'free':''}">
     <div class="info"><div class="l1"><span class="amt">${i.free?'Free':peso(i.price)} <span class="x">× ${i.qty}</span></span>
       ${i.printed?'<span class="ok" title="Label printed" aria-label="Label printed">✓</span>':'<span class="tag warn">Not printed</span>'}</div>${minedAt(i.ts)}</div>
-    <div class="acts">${editIc()}<button class="ghost ic" data-a="reprint" data-s="${i.seq}" aria-label="Reprint item ${i.seq}" title="Reprint">${ICON.print}</button>${cancel}</div></li>`;
+    <div class="acts">${editIc()}<button class="ghost ic" data-a="reprint" data-s="${i.seq}"${ss} aria-label="Reprint item ${i.seq}" title="Reprint">${ICON.print}</button>${cancel}</div></li>`;
 }
 // Small line icons for the order buttons (drawn here, so they look the same on every phone/PC).
 const svg=d=>`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -898,7 +914,7 @@ function renderBoard(){
     <div class="ch"><span class="u">@${esc(c.username)}${(state.paid||[]).includes(c.username)?' <span class="tag paid" title="Checked out in TikTok Shop">✓ Paid</span>':''}</span><span class="t">${peso(c.total)}</span></div>
     <div class="nick">${c.nickname?esc(c.nickname)+' · ':''}${c.items.length} item${c.items.length>1?'s':''}</div>
     ${jj.has(c.username)?'<span class="tag jj" title="Mined before but didn\'t pay">JOYJOY</span>':''}
-    <ul class="items">${c.items.map(itemRow).join('')}</ul>
+    <ul class="items">${groupItems(c.items).map(itemRow).join('')}</ul>
     <div class="cardfoot">${jj.has(c.username)
       ?`<button class="ghost" data-a="joyjoy" data-u="${esc(c.username)}" data-on="0">Remove JOYJOY</button>`
       :`<button class="ghost jjfoot" data-a="joyjoy" data-u="${esc(c.username)}" data-on="1" title="Mark as JOYJOY: their cards show red if they mine again">JOYJOY</button>`}</div>
