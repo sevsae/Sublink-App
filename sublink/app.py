@@ -349,6 +349,25 @@ class Core:
                 self.publish("status")
         return {"ok": ok}
 
+    def joyjoy(self):
+        """Buyers marked JOYJOY (mined before but didn't pay). They can still mine: their cards just
+        show red, on every screen, in every live, until the mark is taken off."""
+        return sorted(self.store.get_config("joyjoy", {}))
+
+    def set_joyjoy(self, username, on):
+        u = clean_handle(username)
+        if not u:
+            return {"error": "invalid handle"}
+        with self.store.lock:
+            marks = self.store.get_config("joyjoy", {})
+            if on:
+                marks[u] = time.time()
+            else:
+                marks.pop(u, None)
+            self.store.set_config("joyjoy", marks)
+        self.publish("status")
+        return {"ok": True}
+
     def set_handle(self, handle):
         """Save a new @handle from any device. Locked while capture is on, so nobody can swap
         the live being captured mid-sale; turn capture off first."""
@@ -417,6 +436,7 @@ def make_handler(core, token):
                 board = core.store.board()
                 return self._json({"board": board, "status": core.status_now(),
                                    "paid": [b["username"] for b in core.paid.summary(board)["paid"]],
+                                   "joyjoy": core.joyjoy(),
                                    "price": core.price, "qty": core.qty, "free": core.free,
                                    "presets": core.store.get_config("presets", DEFAULT_PRESETS),
                                    "phone_url": core.phone_url(),
@@ -551,6 +571,8 @@ def make_handler(core, token):
                     core.store.blacklist_add(u, d.get("reason", ""))
                     core.publish()
                     r = {"ok": True}
+            elif p == "/api/joyjoy":  # mark / unmark a buyer who mined but didn't pay
+                r = core.set_joyjoy(d.get("username"), bool(d.get("on", True)))
             elif p == "/api/unblacklist":
                 core.store.blacklist_remove(clean_handle(d.get("username")) or "")
                 core.publish()

@@ -12,7 +12,8 @@ import time
 from .store import clean_handle
 
 MASK = re.compile(r"^([^*\s])(\*+)([^*\s])$")
-EARLY = 600  # an order up to 10 minutes before "Start new live" still counts for this live
+EARLY = 600          # an order up to 10 minutes before "Start new live" still counts for this live
+FIRST_MARGIN = 1800  # ... and up to 30 minutes before the live's first mine
 
 
 def masked_match(mask, username):
@@ -34,8 +35,12 @@ class Paid:
         self.seen = 0.0  # last time the extension sent the orders page
 
     def since(self):
-        """Orders from this time on belong to the current live (the extension only reveals those)."""
-        return (self.store.session_started() or 0) - EARLY
+        """When this live began, as far as orders go: its first mine (less 30 minutes, for an early
+        checkout), or "Start new live" if nothing is mined yet. Older checkouts belong to earlier lives,
+        even when "Start new live" wasn't pressed in between. The extension only reveals names from here on."""
+        start = (self.store.session_started() or 0) - EARLY
+        first = min((e["ts"] for e in self.store.events() if e["type"] == "mine"), default=None)
+        return max(start, first - FIRST_MARGIN) if first else start
 
     def _key(self, sid=None):
         return f"paid_orders_{sid or self.store.current_session()}"
@@ -45,7 +50,7 @@ class Paid:
         seen (paid stays paid, even after they're shipped and leave the "To ship" page).
         Returns True if anything new arrived."""
         sid = self.store.current_session()
-        started = self.store.session_started(sid) or 0
+        since = self.since()
         with self.store.lock:
             saved = self.store.get_config(self._key(sid), {})
             changed = False
@@ -55,7 +60,7 @@ class Paid:
                     continue
                 ts = o.get("ts")
                 ts = float(ts) if isinstance(ts, (int, float)) else None
-                if ts is not None and ts < started - EARLY:
+                if ts is not None and ts < since:
                     continue  # paid in an earlier live
                 user = clean_handle(str(o.get("username") or "")) or ""  # full name, if it was revealed
                 if oid not in saved:
@@ -74,7 +79,9 @@ class Paid:
         """{paid: buyers with their orders, unpaid: buyers without, unmatched: orders we couldn't place,
         online: extension sent something in the last 2 minutes, seen: when}."""
         board = [c for c in (board if board is not None else self.store.board()) if c["items"]]
-        orders = self.store.get_config(self._key(), {})
+        since = self.since()
+        orders = {k: o for k, o in self.store.get_config(self._key(), {}).items()
+                  if o.get("ts") is None or o["ts"] >= since}  # saved before the live's first mine was known
         got = {}  # username -> [orders]
         unmatched = []
         for oid, o in sorted(orders.items(), key=lambda kv: kv[1].get("ts") or kv[1]["first"]):

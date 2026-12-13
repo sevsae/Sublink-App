@@ -53,6 +53,9 @@
       const when = info.replace(/^\d{15,24}\s*/, "").replace(/^LIVE(:\s*\d+\s*creators?)?\s*/i, "");
       const o = byId.get(id) || { id, live: false, buyer: "", total: "", when: "", ts: null, row: null };
       if (!o.row && nameEl(tr)) o.row = tr; // the row with the name (and its eye button)
+      // the full name may already be showing (revealed earlier, or by Quick Tag): take it as it is
+      const shown = nameEl(tr)?.textContent.trim() || "";
+      if (!o.username && shown && !shown.includes("*") && HANDLE.test(shown)) o.username = shown.replace(/^@/, "");
       o.live = o.live || /\bLIVE\b/.test(info);
       o.buyer = o.buyer || buyer;
       o.total = o.total || total;
@@ -119,7 +122,12 @@
       const orders = readOrders();
       if (!orders.length) { show("waiting for the orders list…"); return; }
       const known = await names();
-      for (const o of orders) if (known[o.id]) o.username = known[o.id];
+      let fresh = false; // names already showing on the page: remember them too (the page reloads)
+      for (const o of orders) {
+        if (known[o.id]) o.username = known[o.id];
+        else if (o.username) { known[o.id] = o.username; fresh = true; }
+      }
+      if (fresh) await saveNames(known);
       let r = await send(orders);
       // names for this live's LIVE orders: one eye click each (max 20 per round, a short pause between)
       if (r && r.ok && (await autoReveal())) {

@@ -430,6 +430,9 @@ class T(unittest.TestCase):
             self.assertEqual(call("/api/paid", {"orders": "nope"})[0], 400)
             self.assertIn("unpaid", json.loads(call("/api/paid")[1]))
             self.assertIn("paid", json.loads(call("/api/board")[1]))
+            self.assertEqual(json.loads(call("/api/joyjoy", {"username": "@zz_top", "on": True})[1]), {"ok": True})
+            self.assertEqual(json.loads(call("/api/board")[1])["joyjoy"], ["zz_top"])
+            self.assertEqual(call("/api/joyjoy", {"username": "zz_top"}, token="x")[0], 401)
             self.assertEqual(json.loads(call("/api/printjob?wait=0")[1]), {"use": False})  # PC prints itself
             self.assertEqual(call("/api/printjob?wait=0", token="x")[0], 401)
             self.core.choose_printer("@tablet", 50, 30)
@@ -546,6 +549,28 @@ class T(unittest.TestCase):
         self.assertLessEqual(self.core.paid.since(), self.core.store.session_started())
         self.core.store.start_session()
         self.assertEqual(self.core.paid.summary()["paid"], [])                   # a new live starts empty
+
+    def test_paid_counts_from_the_lives_first_mine(self):
+        from unittest import mock
+        t0 = time.time()
+        with mock.patch("sublink.store.time.time", return_value=t0 - 20 * 3600):  # "Start new live" yesterday
+            self.core.store.start_session()
+        self.core.mine("@ana_k", "Ana", price=150)                                   # this live's first mine: now
+        self.assertGreater(self.core.paid.since(), t0 - 3600)                      # not yesterday
+        old = {"id": "587700000000000010", "live": True, "buyer": "a***k", "username": "ana_k",
+               "total": "150", "ts": t0 - 5 * 3600}                                  # paid hours before this live
+        new = dict(old, id="587700000000000011", ts=t0 - 60)
+        self.core.paid.update([old, new])
+        self.assertEqual([o["id"] for b in self.core.paid.summary()["paid"] for o in b["orders"]], [new["id"]])
+
+    def test_joyjoy_mark(self):
+        import json
+        self.assertEqual(self.core.set_joyjoy("@Bad_Payer", True), {"ok": True})
+        self.assertEqual(self.core.joyjoy(), ["bad_payer"])
+        self.assertIn("ok", self.core.mine("@bad_payer", "BP", price=100))         # can still mine (not blocked)
+        self.assertEqual(self.core.set_joyjoy("bad_payer", False), {"ok": True})
+        self.assertEqual(self.core.joyjoy(), [])
+        self.assertIn("error", self.core.set_joyjoy("", True))
 
     def test_tablet_pairing(self):
         self.core.token = "k" * 22

@@ -159,6 +159,14 @@ button.quiet{color:var(--mut)}button.quiet:hover{color:var(--bad);border-color:v
 .tag.warn{color:var(--warn);background:transparent;border:1px solid var(--warn)}
 .tag.bad{color:var(--bad);background:transparent;border:1px solid var(--bad)}
 .tag.paid{color:#fff;background:#1f9d55;font-weight:600}
+/* JOYJOY: mined before but didn't pay. Red card, red tag, red button */
+.card.jj{border:2px solid var(--bad);background:color-mix(in srgb,var(--bad) 16%,var(--card))}
+html.bg-on .card.jj{border-color:var(--bad)}
+.tag.jj{color:#fff;background:var(--bad);font-weight:700;letter-spacing:.04em;margin-top:4px}
+.jjbtn{min-height:30px;padding:0 10px;margin-left:8px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--bad);border-color:var(--bad);background:transparent}
+.jjbtn.on{color:#fff;background:var(--bad)}
+.plist2 li.jjrow .who{color:var(--bad)}
+.note.jj{border-left-color:var(--bad)}.note.jj b.jjw{display:inline;color:var(--bad)}
 .tabs .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:99px;background:#1f9d55;color:#fff;font-size:12px;line-height:18px;text-align:center}
 .paidhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .pills{display:flex;gap:6px;flex-wrap:wrap}
@@ -643,10 +651,12 @@ function hideToast(){$('toast').style.display='none'}
 function notifyPin(m){
   if(!m.pin)return;
   const priced=m.price>0||m.free, amt=m.free?'FREE':peso(m.price*m.qty), n=document.createElement('button');
-  n.className='note'+(priced?'':' warn');
+  const joy=(state.joyjoy||[]).includes(m.pin);
+  n.className='note'+(joy?' jj':priced?'':' warn');
   n.setAttribute('aria-label',`New miner @${m.pin}${priced?', '+amt:', no price yet'}. Tap to close.`);
   n.innerHTML=`<b>📌 New miner</b>${priced?`<span class="amt">${amt}</span>`:''}
     <span class="who">@${esc(m.pin)}</span>${m.nickname?` <span class="nk">${esc(m.nickname)}</span>`:''}
+    ${joy?'<div class="nk"><b class="jjw">⚠ JOYJOY</b> mined before but didn\'t pay</div>':''}
     ${priced?'':'<div class="nk">No price yet. Tap “Add price” or “Free” on the card.</div>'}`;
   n.onclick=()=>n.remove();
   const box=$('notes');box.prepend(n);
@@ -686,6 +696,7 @@ box.onclick=async e=>{
   if(a==='close'){editing=null;return renderLists()}
   if(a==='save')return saveEdit();
   if(a==='cancel'&&!await ask('Cancel this item?',`${itemDesc(+b.dataset.s)} comes off the board and the buyer's total. It stays in the history under All mines → All.`,'Cancel item'))return;
+  if(a==='joyjoy')return setJoyjoy(b.dataset.u,b.dataset.on==='1');
   if(a==='blacklist'&&!await ask(`Blacklist @${b.dataset.u}?`,'Their future mines are blocked until you unblock them. Items they already have stay.','Blacklist'))return;
   const r=await api('/api/'+a, b.dataset.s?{seq:+b.dataset.s}:{username:b.dataset.u});
   if(a==='free'&&!r.error){editing=null;renderLists()}
@@ -778,12 +789,13 @@ function renderBoard(){
   const focusF=document.activeElement?.dataset?.f;
   const q=$('q').value.trim().toLowerCase().replace(/^@/,'');
   const cards=state.board.filter(c=>(!q||c.username.includes(q)||(c.nickname||'').toLowerCase().includes(q))&&(!onlyUnp||c.items.some(i=>!i.printed)));
-  $('board').innerHTML=cards.map(c=>`<article class="card ${c.blacklisted?'bl':''} ${c.last>lastSeq&&lastSeq?'new':''}">
+  const jj=new Set(state.joyjoy||[]);
+  $('board').innerHTML=cards.map(c=>`<article class="card ${c.blacklisted?'bl':''} ${jj.has(c.username)?'jj':''} ${c.last>lastSeq&&lastSeq?'new':''}">
     <div class="ch"><span class="u">@${esc(c.username)}${(state.paid||[]).includes(c.username)?' <span class="tag paid" title="Checked out in TikTok Shop">✓ Paid</span>':''}</span><span class="t">${peso(c.total)}</span></div>
     <div class="nick">${c.nickname?esc(c.nickname)+' · ':''}${c.items.length} item${c.items.length>1?'s':''}</div>
-    ${c.blacklisted?'<span class="tag bad">Blacklisted</span>':''}
+    ${c.blacklisted?'<span class="tag bad">Blacklisted</span>':''}${jj.has(c.username)?'<span class="tag jj" title="Mined before but didn\'t pay">JOYJOY</span>':''}
     <ul class="items">${c.items.map(itemRow).join('')}</ul>
-    <div class="cardfoot">${c.blacklisted
+    <div class="cardfoot">${jj.has(c.username)?`<button class="ghost" data-a="joyjoy" data-u="${esc(c.username)}" data-on="0">Remove JOYJOY</button>`:''}${c.blacklisted
       ?`<button class="ghost" data-a="unblacklist" data-u="${esc(c.username)}">Unblock</button>`
       :`<button class="ghost" data-a="blacklist" data-u="${esc(c.username)}">Blacklist</button>`}</div>
   </article>`).join('')||`<p class="empty">${state.board.length?'No buyers match.':'No mines yet. Pick a price, type a buyer, press Mine.'}</p>`;
@@ -854,10 +866,23 @@ async function loadPaid(){
   const who=b=>`<span><span class="who">@${esc(b.username)}</span>${b.nickname?` <span class="nk">${esc(b.nickname)}</span>`:''}</span>`;
   $('paidList').innerHTML=d.paid.map(b=>`<li>${who(b)}<span class="amt">${peso(b.paid)}${b.orders.some(o=>o.guess)?' <span class="tag warn" title="Another buyer has a similar name: check in TikTok Shop">check</span>':''}</span>
     <span class="sub">${b.orders.length} order${b.orders.length>1?'s':''} · board ${peso(b.total)} · ${b.items} item${b.items>1?'s':''}</span></li>`).join('')||'<li class="empty">Nobody yet.</li>';
-  $('unpaidList').innerHTML=d.unpaid.map(b=>`<li>${who(b)}<span class="amt">${peso(b.total)}</span><span class="sub">${b.items} item${b.items>1?'s':''} on the board</span></li>`).join('')||'<li class="empty">Everyone has paid.</li>';
+  const jj=new Set(state.joyjoy||[]);
+  $('unpaidList').innerHTML=d.unpaid.map(b=>`<li class="${jj.has(b.username)?'jjrow':''}">${who(b)}<span class="amt">${peso(b.total)}</span><span class="sub">${b.items} item${b.items>1?'s':''} on the board
+    ${jj.has(b.username)
+      ?`<button class="jjbtn on" data-a="joyjoy" data-u="${esc(b.username)}" data-on="0" title="Take the JOYJOY mark off">✓ JOYJOY</button>`
+      :`<button class="jjbtn" data-a="joyjoy" data-u="${esc(b.username)}" data-on="1" title="Mark as JOYJOY: their cards show red if they mine again">JOYJOY</button>`}</span></li>`).join('')||'<li class="empty">Everyone has paid.</li>';
   $('unmatchedBox').hidden=!d.unmatched.length;
-  $('unmatchedList').innerHTML=d.unmatched.map(o=>`<li><span class="who">${o.user?'@'+esc(o.user):esc(o.mask)}</span><span class="amt">${peso(o.total)}</span><span class="sub">order ${esc(o.id)} · ${ago(o.ts)}</span></li>`).join('');
+  $('unmatchedList').innerHTML=d.unmatched.map(o=>`<li><span class="who">${o.user?'@'+esc(o.user):o.mask?esc(o.mask):'<span class="nk">name not shown</span>'}</span><span class="amt">${peso(o.total)}</span><span class="sub">order ${esc(o.id)} · ${ago(o.ts)}</span></li>`).join('');
 }
+
+async function setJoyjoy(u,on){
+  if(on&&!await ask(`Mark @${u} as JOYJOY?`,'They can still mine, but their card shows red with a JOYJOY tag on every screen, in every live, until you take the mark off.','Mark JOYJOY','Cancel'))return;
+  const r=await api('/api/joyjoy',{username:u,on});
+  if(r.error)return toast(r.error);
+  state.joyjoy=on?[...new Set([...(state.joyjoy||[]),u])]:(state.joyjoy||[]).filter(x=>x!==u);
+  toast(on?`@${u} marked JOYJOY`:`JOYJOY taken off @${u}`);renderBoard();if(view==='paid')loadPaid();
+}
+$('unpaidList').onclick=e=>{const b=e.target.closest('button[data-a="joyjoy"]');if(b)setJoyjoy(b.dataset.u,b.dataset.on==='1')};
 
 function showView(){
   view=['mines','paid','prices','setup'].includes(location.hash.slice(1))?location.hash.slice(1):'live';
