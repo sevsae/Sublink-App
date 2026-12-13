@@ -117,7 +117,8 @@ class Core:
         self.label_flip = bool(saved.get("flip"))  # printer feeds labels the other way: turn them round
         self.set_printer(saved.get("name") or printer or "")
         self.listeners, self.tt = {}, {}  # TikTok capture: @handle -> listener / its status
-        self.pairs, self.pairlock = {}, threading.Lock()  # tablet app asking to connect: id -> request
+        self.pairs, self.pairlock = {}, threading.Lock()
+        self._blacklist_to_joyjoy()  # tablet app asking to connect: id -> request
         threading.Thread(target=self._backup_loop, daemon=True).start()
 
     # ---- tablet app pairing: it asks, someone taps Allow on a SubLink screen, it gets the key ----
@@ -373,6 +374,21 @@ class Core:
             names = list(self.listeners)
             self._save_tiktok(names[0], names[1] if len(names) > 1 else "", True)
         return {"ok": bool(self.listeners)}
+
+    def _blacklist_to_joyjoy(self):
+        """JOYJOY replaced the blacklist: buyers blacklisted before become JOYJOY. They can mine again,
+        but their cards show red. Runs once, at start-up; nothing to do when the blacklist is empty."""
+        old = self.store.blacklist()
+        if not old:
+            return
+        with self.store.lock:
+            marks = self.store.get_config("joyjoy", {})
+            for u in old:
+                marks.setdefault(u, time.time())
+            self.store.set_config("joyjoy", marks)
+            for u in old:
+                self.store.blacklist_remove(u)
+        log.info("blacklist moved to JOYJOY: %s", ", ".join(sorted(old)))
 
     def joyjoy(self):
         """Buyers marked JOYJOY (mined before but didn't pay). They can still mine: their cards just

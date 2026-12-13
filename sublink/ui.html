@@ -167,8 +167,9 @@ button.quiet{color:var(--mut)}button.quiet:hover{color:var(--bad);border-color:v
 .card.jj{border:2px solid var(--bad);background:color-mix(in srgb,var(--bad) 16%,var(--card))}
 html.bg-on .card.jj{border-color:var(--bad)}
 .tag.jj{color:#fff;background:var(--bad);font-weight:700;letter-spacing:.04em;margin-top:4px}
-.jjbtn{min-height:30px;padding:0 10px;margin-left:8px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--bad);border-color:var(--bad);background:transparent}
+.jjbtn{min-height:24px;padding:0 9px;margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--bad);border-color:var(--bad);background:transparent}
 .jjbtn.on{color:#fff;background:var(--bad)}
+.cardfoot .jjfoot{letter-spacing:.04em;font-weight:600}.cardfoot .jjfoot:hover{color:var(--bad)}
 .plist2 li.jjrow .who{color:var(--bad)}
 .note.jj{border-left-color:var(--bad)}.note.jj b.jjw{display:inline;color:var(--bad)}
 .tabs .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:99px;background:#1f9d55;color:#fff;font-size:12px;line-height:18px;text-align:center}
@@ -178,6 +179,7 @@ html.bg-on .card.jj{border-color:var(--bad)}
 .pill b{color:var(--fg)}.pill.ok{border-color:#1f9d55}.pill.ok b{color:#1f9d55}
 .stat.warn b{color:var(--warn)}
 .paidcols{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}
+.paidcols:not(:has(.fold:not([open]))){align-items:stretch} /* both open: equal panels; a closed one stays small */
 .fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:32px}
 .fold>summary::-webkit-details-marker{display:none}
 .fold>summary h2{margin:0;flex:1}
@@ -189,8 +191,12 @@ html.bg-on .card.jj{border-color:var(--bad)}
 @media(min-width:760px){.paidcols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 #vPaid .panel{margin-bottom:16px}
 #paidSetup summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}.paidcols .panel{margin-bottom:0}
-.plist2{list-style:none;margin:0;padding:0}
-.plist2 li{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.plist2{list-style:none;margin:0;padding:0;position:relative;overflow-y:auto;overscroll-behavior:contain}
+.plist2.capped{padding-right:6px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.plist2.capped.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 18px),transparent);mask-image:linear-gradient(#000 calc(100% - 18px),transparent)}
+.plist2.capped::-webkit-scrollbar{width:6px}.plist2.capped::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}
+.plist2 li{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;
+  box-sizing:border-box;min-height:58px;align-content:center} /* same height in every list, so 5 rows line up side by side */
 .plist2 li:first-child{border-top:0}
 .plist2 .who{font-weight:700;word-break:break-all}.plist2 .nk{color:var(--mut);font-size:13px}
 .plist2 .amt{font-weight:700;white-space:nowrap;text-align:right}
@@ -716,7 +722,6 @@ box.onclick=async e=>{
   if(a==='save')return saveEdit();
   if(a==='cancel'&&!await ask('Cancel this item?',`${itemDesc(+b.dataset.s)} comes off the board and the buyer's total. It stays in the history under All mines → All.`,'Cancel item'))return;
   if(a==='joyjoy')return setJoyjoy(b.dataset.u,b.dataset.on==='1');
-  if(a==='blacklist'&&!await ask(`Blacklist @${b.dataset.u}?`,'Their future mines are blocked until you unblock them. Items they already have stay.','Blacklist'))return;
   const r=await api('/api/'+a, b.dataset.s?{seq:+b.dataset.s}:{username:b.dataset.u});
   if(a==='free'&&!r.error){editing=null;renderLists()}
   if(r.error)toast(r.error);else if(a==='reprint')toast('Reprinting…');else if(a==='reprice')toast('Priced and printing…');
@@ -845,14 +850,14 @@ function renderBoard(){
   const q=$('q').value.trim().toLowerCase().replace(/^@/,'');
   const cards=state.board.filter(c=>(!q||c.username.includes(q)||(c.nickname||'').toLowerCase().includes(q))&&(!onlyUnp||c.items.some(i=>!i.printed)));
   const jj=new Set(state.joyjoy||[]);
-  $('board').innerHTML=cards.map(c=>`<article class="card ${c.blacklisted?'bl':''} ${jj.has(c.username)?'jj':''} ${c.last>lastSeq&&lastSeq?'new':''}">
+  $('board').innerHTML=cards.map(c=>`<article class="card ${jj.has(c.username)?'jj':''} ${c.last>lastSeq&&lastSeq?'new':''}">
     <div class="ch"><span class="u">@${esc(c.username)}${(state.paid||[]).includes(c.username)?' <span class="tag paid" title="Checked out in TikTok Shop">✓ Paid</span>':''}</span><span class="t">${peso(c.total)}</span></div>
     <div class="nick">${c.nickname?esc(c.nickname)+' · ':''}${c.items.length} item${c.items.length>1?'s':''}</div>
-    ${c.blacklisted?'<span class="tag bad">Blacklisted</span>':''}${jj.has(c.username)?'<span class="tag jj" title="Mined before but didn\'t pay">JOYJOY</span>':''}
+    ${jj.has(c.username)?'<span class="tag jj" title="Mined before but didn\'t pay">JOYJOY</span>':''}
     <ul class="items">${c.items.map(itemRow).join('')}</ul>
-    <div class="cardfoot">${jj.has(c.username)?`<button class="ghost" data-a="joyjoy" data-u="${esc(c.username)}" data-on="0">Remove JOYJOY</button>`:''}${c.blacklisted
-      ?`<button class="ghost" data-a="unblacklist" data-u="${esc(c.username)}">Unblock</button>`
-      :`<button class="ghost" data-a="blacklist" data-u="${esc(c.username)}">Blacklist</button>`}</div>
+    <div class="cardfoot">${jj.has(c.username)
+      ?`<button class="ghost" data-a="joyjoy" data-u="${esc(c.username)}" data-on="0">Remove JOYJOY</button>`
+      :`<button class="ghost jjfoot" data-a="joyjoy" data-u="${esc(c.username)}" data-on="1" title="Mark as JOYJOY: their cards show red if they mine again">JOYJOY</button>`}</div>
   </article>`).join('')||`<p class="empty">${state.board.length?'No buyers match.':'No mines yet. Pick a price, type a buyer, press Mine.'}</p>`;
   lastSeq=Math.max(lastSeq,...state.board.map(c=>c.last),0);
   if(focusF)$('board').querySelector(`[data-f="${focusF}"]`)?.focus(); // keep typing through a live refresh
@@ -911,8 +916,19 @@ $('mq').oninput=renderMines;$('mf').onchange=renderMines;
 let view='live';
 // ---- Paid tab: TikTok Shop checkouts of this live (sent by the SubLink Chrome extension) ----
 const ago=ts=>{const m=Math.round((Date.now()/1000-ts)/60);return m<1?'just now':m<60?m+' min ago':tm(ts)};
+// Each Paid list shows 5 rows at a time and scrolls inside for the rest.
+const PAID_LISTS=['paidList','unpaidList','unmatchedList'];
+function capList(ul,rows=5){
+  const li=ul.children;
+  if(li.length<=rows||!ul.offsetParent){ul.style.maxHeight='';ul.classList.remove('capped');return} // short, or folded shut
+  ul.style.maxHeight=(li[rows-1].offsetTop+li[rows-1].offsetHeight)+'px';ul.classList.add('capped');
+  moreBelow(ul);
+}
+const moreBelow=ul=>ul.classList.toggle('more',ul.scrollTop+ul.clientHeight<ul.scrollHeight-2); // fade = more to scroll
+for(const id of PAID_LISTS)$(id).addEventListener('scroll',()=>moreBelow($(id)),{passive:true});
 async function loadPaid(){
   const d=await api('/api/paid');if(d.error)return;
+  const keep=Object.fromEntries(PAID_LISTS.map(id=>[id,$(id).scrollTop]));
   $('paidConn').textContent=d.online?'connected · updated '+ago(d.seen):d.seen?'not updating (last '+ago(d.seen)+'): open the To ship page in Chrome':'not connected yet: install the SubLink extension in Chrome';
   $('paidStat').classList.toggle('warn',!d.online);
   if(!d.seen)$('paidSetup').open=true; // never connected: show the steps
@@ -932,6 +948,7 @@ async function loadPaid(){
   $('cntUnpaid').textContent=`${d.unpaid.length} · ${sum(d.unpaid)}`;
   $('cntUnmatched').textContent=`${d.unmatched.length} · ${sum(d.unmatched)}`;
   $('unmatchedList').innerHTML=d.unmatched.map(o=>`<li><span class="who">${o.user?'@'+esc(o.user):o.mask?esc(o.mask):'<span class="nk">name not shown</span>'}</span><span class="amt">${peso(o.total)}</span><span class="sub">order ${esc(o.id)} · ${ago(o.ts)}</span></li>`).join('');
+  for(const id of PAID_LISTS){capList($(id));$(id).scrollTop=keep[id];moreBelow($(id))}
 }
 
 async function setJoyjoy(u,on){
@@ -946,7 +963,10 @@ $('unpaidList').onclick=e=>{const b=e.target.closest('button[data-a="joyjoy"]');
 // Paid tab lists fold open/closed; each device remembers how they were left.
 for(const id of ['foldPaid','foldUnpaid','unmatchedBox']){
   try{const v=localStorage.getItem('fold:'+id);if(v)$(id).open=v==='open'}catch(e){}
-  $(id).addEventListener('toggle',()=>{try{localStorage.setItem('fold:'+id,$(id).open?'open':'closed')}catch(e){}});
+  $(id).addEventListener('toggle',()=>{
+    try{localStorage.setItem('fold:'+id,$(id).open?'open':'closed')}catch(e){}
+    $(id).querySelectorAll('.plist2').forEach(ul=>capList(ul)); // a list can only be measured once it's open
+  });
 }
 
 function showView(){

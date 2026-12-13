@@ -627,6 +627,14 @@ class T(unittest.TestCase):
         self.assertEqual(self.core.store.search("a"), ([], False))                 # 2 letters at least
         self.assertIn("ts", self.core.store.board()[0]["items"][0])                 # cards show when it was mined
 
+    def test_old_blacklist_becomes_joyjoy(self):
+        self.core.store.blacklist_add("old_bad", "")
+        again = Core(self.d.name)                                                  # next SubLink start
+        self.assertEqual(again.joyjoy(), ["old_bad"])
+        self.assertEqual(again.store.blacklist(), {})
+        self.assertIn("ok", again.mine("@old_bad", "", price=100))                 # can mine again, card shows red
+        again.store.db.close()
+
     def test_tablet_pairing(self):
         self.core.token = "k" * 22
         r = self.core.pair_request("Samsung  SM-X200\n")
