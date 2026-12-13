@@ -446,6 +446,9 @@ def make_handler(core, token):
                                    "tiktok_on": core.listener is not None,
                                    "printer_name": core.printer_name, "printer_size": list(core.label_size)})
             live = live_param(self.path)  # ?live=<id> picks a past live; none = the current one
+            if p == "/api/search":  # the buyer search with "All lives" on
+                buyers, more = core.store.search((parse_qs(urlparse(self.path).query).get("q") or [""])[0])
+                return self._json({"buyers": buyers, "more": more})
             if p == "/api/lives":
                 return self._json({"lives": core.store.lives()})
             if p == "/api/mines":

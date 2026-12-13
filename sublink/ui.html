@@ -129,7 +129,11 @@ select{font:inherit;color:inherit;min-height:44px;padding:0 10px;border-radius:1
 /* Orders: one compact line each (amount, printed mark, icon buttons), divided by thin lines */
 .items{list-style:none;margin:8px 0 0;padding:0;display:grid}
 .it{border-top:1px solid var(--line);padding:5px 2px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:14px}
-.it .info{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
+.it .info{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;flex:1 1 auto;min-width:0}
+.it .l1{display:flex;align-items:center;gap:8px}
+.it .when{font-size:11px;line-height:1.2;color:var(--mut);white-space:nowrap}
+.it.off .amt{text-decoration:line-through;color:var(--mut)}
+#hist .card{align-self:start}
 .it .amt{font-weight:700;font-size:16px;white-space:nowrap}
 .it .x{font-weight:400;color:var(--mut);font-size:14px}
 .it .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin-left:auto}
@@ -288,8 +292,10 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
 <section>
   <div class="toolbar">
     <input id="q" type="search" placeholder="Search buyer…" aria-label="Search buyers">
+    <button id="fAll" aria-pressed="false" title="Search every live, not just this one">All lives</button>
     <button id="fUnp" aria-pressed="false">Unprinted only</button>
   </div>
+  <div id="hist" hidden></div>
   <div class="cards" id="board"></div>
 </section>
 </div>
@@ -704,7 +710,36 @@ box.onclick=async e=>{
   else if(a==='free')toast('Marked as free giveaway · printing label');
 };
 }
-$('q').oninput=renderBoard;
+// "When it was mined": just the time today, the date too on other days.
+const shortWhen=ts=>new Date(ts*1000).toDateString()===new Date().toDateString()
+  ?new Date(ts*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
+  :new Date(ts*1000).toLocaleString([],{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+const minedAt=ts=>ts?`<span class="when" title="Mined ${esc(new Date(ts*1000).toLocaleString())}">${shortWhen(ts)}</span>`:'';
+
+// Search every live ("All lives" on): the buyer's mines from all lives, newest first. Read only.
+let allLives=false, histTimer=null, histQ='';
+function searchQuery(){return $('q').value.trim().replace(/^@/,'')}
+async function searchAll(){
+  const q=searchQuery();
+  $('hist').hidden=!allLives;$('board').hidden=allLives&&q.length>=2;
+  if(!allLives)return;
+  if(q.length<2){$('hist').innerHTML='<p class="hint" style="margin:0 0 12px">Type at least 2 letters of a @username or nickname to search every live.</p>';return}
+  histQ=q;
+  const d=await api('/api/search?q='+encodeURIComponent(q));
+  if(q!==searchQuery()||!allLives)return; // typed on meanwhile
+  if(d.error){$('hist').innerHTML=`<p class="hint">${esc(d.error)}</p>`;return}
+  const ST={active:'',cancelled:'<span class="tag bad">cancelled</span>'};
+  $('hist').innerHTML=(d.buyers.length?`<p class="hint" style="margin:0 0 10px">${d.buyers.length} buyer${d.buyers.length>1?'s':''} found in all lives${d.more?' (showing the newest 300 mines)':''}.</p>`:'<p class="empty">Nobody found in any live.</p>')
+    +'<div class="cards">'+d.buyers.map(b=>`<article class="card">
+    <div class="ch"><span class="u">@${esc(b.username)}</span><span class="t">${peso(b.total)}</span></div>
+    <div class="nick">${b.nickname?esc(b.nickname)+' · ':''}${b.lives} live${b.lives===1?'':'s'} · ${b.mines.filter(m=>m.status==='active').length} item${b.mines.length===1?'':'s'}</div>
+    <ul class="items">${b.mines.map(m=>`<li class="it ${m.status!=='active'?'off':''}"><div class="info"><div class="l1">
+      <span class="amt">${m.free?'Free':m.price>0?peso(m.price):'No price'} <span class="x">× ${m.qty}</span></span>${ST[m.status]||''}${m.current?'<span class="tag ok">this live</span>':''}</div>
+      <span class="when">${esc(when(m.ts))}</span></div></li>`).join('')}</ul></article>`).join('')+'</div>';
+}
+$('q').oninput=()=>{renderBoard();if(allLives){clearTimeout(histTimer);histTimer=setTimeout(searchAll,250)}};
+$('fAll').onclick=()=>{allLives=!allLives;$('fAll').setAttribute('aria-pressed',allLives);$('fAll').classList.toggle('p',allLives);
+  $('q').placeholder=allLives?'Search every live…':'Search buyer…';searchAll();$('q').focus()};
 $('fUnp').onclick=()=>{onlyUnp=!onlyUnp;$('fUnp').setAttribute('aria-pressed',onlyUnp);$('fUnp').classList.toggle('p',onlyUnp);renderBoard()};
 $('export').onclick=()=>{location.href='/api/export.csv?t='+encodeURIComponent(T)};
 $('newLive').onclick=async()=>{if(await ask('Start a new live?','The board is cleared on every device. This live is saved with its date and time; see it any time under All mines.','Start new live','Not yet')){const r=await api('/api/session',{});
@@ -767,15 +802,15 @@ function itemRow(i){
   const editIc=()=>edit(ICON.edit,'ghost ic').replace('aria-label=','title="Edit" aria-label=');
   const cancel=`<button class="ghost quiet ic" data-a="cancel" data-s="${i.seq}" aria-label="Cancel item ${i.seq}" title="Cancel">${ICON.x}</button>`;
   if(!priced) return `<li class="it np">
-    <div class="info"><span class="amt">No price <span class="x">× ${i.qty}</span></span>${i.printed?'<span class="ok" title="Printed with a blank price to write in">✓ blank</span>':''}</div>
+    <div class="info"><div class="l1"><span class="amt">No price <span class="x">× ${i.qty}</span></span>${i.printed?'<span class="ok" title="Printed with a blank price to write in">✓ blank</span>':''}</div>${minedAt(i.ts)}</div>
     <div class="acts">${state.free
       ?`<button class="p" data-a="free" data-s="${i.seq}" aria-label="Item ${i.seq} is a free giveaway: print a FREE label">Print as FREE</button>${editIc()}`
       :state.price>0
       ?`<button class="p" data-a="reprice" data-s="${i.seq}" aria-label="Give item ${i.seq} the selected price and print">Print at ${peso(state.price)}</button>${free}${editIc()}`
       :edit('Add price','p')+free}${cancel}</div></li>`;
   return `<li class="it ${i.free?'free':''}">
-    <div class="info"><span class="amt">${i.free?'Free':peso(i.price)} <span class="x">× ${i.qty}</span></span>
-      ${i.printed?'<span class="ok" title="Label printed" aria-label="Label printed">✓</span>':'<span class="tag warn">Not printed</span>'}</div>
+    <div class="info"><div class="l1"><span class="amt">${i.free?'Free':peso(i.price)} <span class="x">× ${i.qty}</span></span>
+      ${i.printed?'<span class="ok" title="Label printed" aria-label="Label printed">✓</span>':'<span class="tag warn">Not printed</span>'}</div>${minedAt(i.ts)}</div>
     <div class="acts">${editIc()}<button class="ghost ic" data-a="reprint" data-s="${i.seq}" aria-label="Reprint item ${i.seq}" title="Reprint">${ICON.print}</button>${cancel}</div></li>`;
 }
 // Small line icons for the order buttons (drawn here, so they look the same on every phone/PC).

@@ -124,7 +124,7 @@ class Store:
             c = cards.setdefault(e["username"], {"username": e["username"], "nickname": e["nickname"],
                                                  "items": [], "total": 0.0, "last": 0,
                                                  "blacklisted": e["username"] in bl})
-            c["items"].append({"seq": e["seq"], "price": e["price"], "qty": e["qty"],
+            c["items"].append({"seq": e["seq"], "price": e["price"], "qty": e["qty"], "ts": e["ts"],
                                "printed": e["seq"] in printed, "free": self.is_free(e)})
             c["total"] += e["price"] * e["qty"]
             c["last"] = e["seq"]
@@ -141,6 +141,42 @@ class Store:
                  "printed": e["seq"] in printed, "status": ended.get(e["seq"], "active"),
                  "free": self.is_free(e)}
                 for e in reversed(evs) if e["type"] == "mine"]
+
+    def search(self, q, limit=300):
+        """Buyers of every live whose @username or nickname contains q, newest first, each with their
+        mines (when, which live, price, what became of it). Edited mines show once, as the new version."""
+        q = (q or "").strip().lstrip("@").lower()
+        if len(q) < 2:
+            return [], False
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"  # _ and % are literal
+        with self.lock:
+            rows = [dict(r) for r in self.db.execute(
+                "SELECT e.*, s.started AS live_started FROM events e JOIN sessions s ON s.id = e.session_id "
+                "WHERE e.type = 'mine' AND (lower(e.username) LIKE ? ESCAPE '\\' OR lower(e.nickname) LIKE ? ESCAPE '\\') "
+                "ORDER BY e.seq DESC LIMIT ?", (like, like, limit))]
+            seqs = [r["seq"] for r in rows]
+            marks = ",".join("?" * len(seqs)) or "NULL"
+            ended = {r["ref"]: r["extra"] or "" for r in self.db.execute(
+                f"SELECT ref, extra FROM events WHERE type = 'cancel' AND ref IN ({marks})", seqs)}
+            printed = {r["ref"] for r in self.db.execute(
+                f"SELECT ref FROM events WHERE type = 'printed' AND ref IN ({marks})", seqs)}
+            cur = self.current_session()
+        buyers = {}
+        for r in rows:
+            status = "active" if r["seq"] not in ended else "edited" if '"edit"' in ended[r["seq"]] else "cancelled"
+            if status == "edited":
+                continue  # its replacement is another row
+            b = buyers.setdefault(r["username"], {"username": r["username"], "nickname": r["nickname"],
+                                                  "mines": [], "total": 0.0, "lives": set()})
+            b["mines"].append({"seq": r["seq"], "ts": r["ts"], "price": r["price"], "qty": r["qty"],
+                               "free": self.is_free(r), "printed": r["seq"] in printed, "status": status,
+                               "live": r["session_id"], "live_started": r["live_started"],
+                               "current": r["session_id"] == cur})
+            if status == "active":
+                b["total"] += r["price"] * r["qty"]
+                b["lives"].add(r["session_id"])
+        out = [dict(b, lives=len(b["lives"])) for b in buyers.values()]
+        return out, len(rows) == limit
 
     def lives(self):
         """Every live (newest first) with its start/end time and totals; empty past lives are skipped."""

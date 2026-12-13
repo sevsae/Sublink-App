@@ -433,6 +433,8 @@ class T(unittest.TestCase):
             self.assertEqual(json.loads(call("/api/joyjoy", {"username": "@zz_top", "on": True})[1]), {"ok": True})
             self.assertEqual(json.loads(call("/api/board")[1])["joyjoy"], ["zz_top"])
             self.assertEqual(call("/api/joyjoy", {"username": "zz_top"}, token="x")[0], 401)
+            self.assertIn("buyers", json.loads(call("/api/search?q=an")[1]))
+            self.assertEqual(call("/api/search?q=an", token="x")[0], 401)
             self.assertEqual(json.loads(call("/api/printjob?wait=0")[1]), {"use": False})  # PC prints itself
             self.assertEqual(call("/api/printjob?wait=0", token="x")[0], 401)
             self.core.choose_printer("@tablet", 50, 30)
@@ -571,6 +573,27 @@ class T(unittest.TestCase):
         self.assertEqual(self.core.set_joyjoy("bad_payer", False), {"ok": True})
         self.assertEqual(self.core.joyjoy(), [])
         self.assertIn("error", self.core.set_joyjoy("", True))
+
+    def test_search_all_lives(self):
+        a = self.core.mine("@ana_k", "Ana", price=150)["ok"]
+        self.core.mine("@anaxk", "Other", price=99)                                # '_' must not act as a wildcard
+        self.core.store.start_session()                                            # a new live
+        b = self.core.mine("@ana_k", "Ana", price=200)["ok"]
+        self.core.cancel(b)
+        c = self.core.mine("@ana_k", "Ana", price=120)["ok"]
+        self.core.edit(c, price=130)                                               # shows once, as the new price
+        buyers, more = self.core.store.search("@ANA_K")
+        self.assertEqual([x["username"] for x in buyers], ["ana_k"])
+        ana = buyers[0]
+        self.assertEqual(ana["lives"], 2)
+        self.assertEqual(ana["total"], 280)                                         # 150 + 130 (cancelled not counted)
+        self.assertEqual(sorted((m["price"], m["status"]) for m in ana["mines"]),
+                         [(130, "active"), (150, "active"), (200, "cancelled")])
+        self.assertTrue(all(m["ts"] for m in ana["mines"]))
+        self.assertEqual({m["current"] for m in ana["mines"] if m["seq"] == a}, {False})
+        self.assertEqual([x["username"] for x in self.core.store.search("other")[0]], ["anaxk"])  # by nickname
+        self.assertEqual(self.core.store.search("a"), ([], False))                 # 2 letters at least
+        self.assertIn("ts", self.core.store.board()[0]["items"][0])                 # cards show when it was mined
 
     def test_tablet_pairing(self):
         self.core.token = "k" * 22
