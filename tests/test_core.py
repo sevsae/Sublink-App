@@ -197,6 +197,38 @@ class T(unittest.TestCase):
         self.core.listen("")                            # capture off ...
         self.assertEqual(self.core.set_handle("@shop.two"), {"ok": True})  # ... now it can change
 
+    def test_two_tiktok_accounts_watched_at_once(self):
+        from unittest import mock
+        self.assertEqual(self.core.set_handle("@Shop.One"), {"ok": True})
+        self.assertEqual(self.core.set_handle("@shop.two", 2), {"ok": True})
+        self.assertIn("error", self.core.set_handle("@shop.one", 2))              # already account 1
+        self.assertEqual(self.core.store.get_config("tiktok"),
+                         {"handle": "shop.one", "handle2": "shop.two", "auto": False})
+        made = []
+
+        def fake(raw, on_pin, on_status):
+            m = mock.Mock(handle=raw.lstrip("@").lower())
+            m.start.return_value = True
+            m.status = on_status
+            made.append(m)
+            return m
+        with mock.patch("sublink.app.PinListener", side_effect=fake):
+            self.assertEqual(self.core.listen("@shop.one"), {"ok": True})       # + the saved second account
+            self.assertEqual([m.handle for m in made], ["shop.one", "shop.two"])
+            made[0].status("not_live")
+            made[1].status("connected")                                         # the other account went live
+            self.assertEqual(self.core.status["listener"], "connected")
+            self.assertEqual(self.core.status["listener_detail"], {"shop.one": "not_live", "shop.two": "connected"})
+            self.assertIn("off", self.core.set_handle("@other", 2)["error"])    # locked while capturing
+            made.clear()
+            self.core.auto_listen()                                             # next SubLink start: both again
+            self.assertEqual([m.handle for m in made], ["shop.one", "shop.two"])
+        self.core.listen("")
+        self.assertEqual(self.core.status["listener"], "off")
+        self.assertNotIn("listener_detail", self.core.status)
+        self.assertEqual(self.core.set_handle("", 2), {"ok": True})               # second account cleared
+        self.assertEqual(self.core.store.get_config("tiktok"), {"handle": "shop.one", "auto": False})
+
     def test_stopped_listener_reports_and_passes_nothing(self):
         from sublink.listener import PinListener
         seen = []

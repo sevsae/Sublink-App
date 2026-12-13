@@ -116,7 +116,7 @@ class Core:
         self.label_size = tuple(saved.get("size", (50, 30)))
         self.label_flip = bool(saved.get("flip"))  # printer feeds labels the other way: turn them round
         self.set_printer(saved.get("name") or printer or "")
-        self.listener = None
+        self.listeners, self.tt = {}, {}  # TikTok capture: @handle -> listener / its status
         self.pairs, self.pairlock = {}, threading.Lock()  # tablet app asking to connect: id -> request
         threading.Thread(target=self._backup_loop, daemon=True).start()
 
@@ -325,29 +325,54 @@ class Core:
                                             self.store.is_free(ev)))
         return {"ok": True}
 
-    def listen(self, handle):
-        """Start capture for @handle ('' = Stop). The handle is remembered; while capture is on,
-        it starts again by itself whenever SubLink starts (see auto_listen). Stop turns that off."""
-        if self.listener:
-            self.listener.stop()
-            self.listener = None
+    # Capture status per account, best first: one account live is what matters.
+    TT_RANK = {"connected": 0, "connecting": 1, "starting": 2, "disconnected": 3, "not_live": 4}
+
+    def _tt_status(self, handle, s):
+        self.tt[handle] = s
+        self.status["listener"] = min(self.tt.values(), key=lambda v: self.TT_RANK.get(v, 5))
+        if len(self.tt) > 1:
+            self.status["listener_detail"] = dict(self.tt)
+        else:
+            self.status.pop("listener_detail", None)
+        self.publish("status")
+
+    def _save_tiktok(self, handle, handle2, auto):
+        c = {"handle": handle or "", "auto": auto}
+        if handle2:
+            c["handle2"] = handle2
+        self.store.set_config("tiktok", c)
+
+    def listen(self, handle, handle2=None):
+        """Start capture ('' = Stop) for @handle and, if set, a second account @handle2 (None = the
+        saved one). Both are watched at once, so whichever account goes live is captured: swapping
+        between them needs nothing. The handles are remembered; while capture is on it starts again
+        by itself whenever SubLink starts (see auto_listen). Stop turns that off."""
+        for pl in self.listeners.values():
+            pl.stop()
+        self.listeners, self.tt = {}, {}
         saved = self.store.get_config("tiktok", {})
-        if not handle:  # Stop: keep the handle to pre-fill, but don't auto-start any more
-            self.store.set_config("tiktok", {"handle": saved.get("handle", ""), "auto": False})
+        if handle2 is None:
+            handle2 = saved.get("handle2", "")
+        if not handle:  # Stop: keep the handles to pre-fill, but don't auto-start any more
+            self._save_tiktok(saved.get("handle", ""), saved.get("handle2", ""), False)
             self.status["listener"] = "off"
+            self.status.pop("listener_detail", None)
             self.publish("status")
             return {"ok": True}
-        self.listener = PinListener(
-            handle,
-            self._on_pin,
-            lambda s: (self.status.update(listener=s), self.publish("status")))
-        ok = self.listener.start()
-        if ok:
-            self.store.set_config("tiktok", {"handle": self.listener.handle, "auto": True})
-            if self.status.get("listener") in (None, "off"):  # the TikTok library takes a few seconds to load
-                self.status["listener"] = "starting"
-                self.publish("status")
-        return {"ok": ok}
+        for raw in (handle, handle2):
+            key = clean_handle(raw) or str(raw or "")
+            if not raw or key in self.listeners or key in self.tt:
+                continue
+            pl = PinListener(raw, self._on_pin, lambda s, k=key: self._tt_status(k, s))
+            if pl.start():
+                self.listeners[pl.handle] = pl
+                if self.tt.get(key) in (None, "off"):  # the TikTok library takes a few seconds to load
+                    self._tt_status(key, "starting")
+        if self.listeners:
+            names = list(self.listeners)
+            self._save_tiktok(names[0], names[1] if len(names) > 1 else "", True)
+        return {"ok": bool(self.listeners)}
 
     def joyjoy(self):
         """Buyers marked JOYJOY (mined before but didn't pay). They can still mine: their cards just
@@ -368,18 +393,23 @@ class Core:
         self.publish("status")
         return {"ok": True}
 
-    def set_handle(self, handle):
-        """Save a new @handle from any device. Locked while capture is on, so nobody can swap
-        the live being captured mid-sale; turn capture off first."""
-        h = clean_handle(handle)
-        if not h:
+    def set_handle(self, handle, slot=1):
+        """Save account 1's @handle (slot 1) or the optional second account's (slot 2; '' clears it)
+        from any device. Locked while capture is on, so nobody can swap the live being captured
+        mid-sale; turn capture off first."""
+        h = clean_handle(handle) if handle else ""
+        if (slot == 1 and not h) or (handle and not h):
             return {"error": "That is not a valid TikTok @handle"}
         saved = self.store.get_config("tiktok", {})
-        if saved.get("handle") == h:
+        key = "handle" if slot == 1 else "handle2"
+        if (saved.get(key) or "") == h:
             return {"ok": True}
-        if self.listener:
+        if h and h == saved.get("handle2" if slot == 1 else "handle"):
+            return {"error": "That's already the other account"}
+        if self.listeners:
             return {"error": "Turn auto-capture off before changing the handle"}
-        self.store.set_config("tiktok", {"handle": h, "auto": False})
+        self._save_tiktok(h if slot == 1 else saved.get("handle", ""),
+                          h if slot == 2 else saved.get("handle2", ""), False)
         self.publish("status")  # every open screen shows the new handle
         return {"ok": True}
 
@@ -387,7 +417,7 @@ class Core:
         """On start-up: resume capture if it was on when SubLink last stopped."""
         t = self.store.get_config("tiktok", {})
         if t.get("auto") and t.get("handle"):
-            self.listen(t["handle"])
+            self.listen(t["handle"], t.get("handle2", ""))
 
 
 def make_handler(core, token):
@@ -443,7 +473,8 @@ def make_handler(core, token):
                                    "phone_url_ip": core.phone_url(by_ip=True),
                                    "pairing": core.pairs_waiting(),
                                    "tiktok_handle": core.store.get_config("tiktok", {}).get("handle", ""),
-                                   "tiktok_on": core.listener is not None,
+                                   "tiktok_handle2": core.store.get_config("tiktok", {}).get("handle2", ""),
+                                   "tiktok_on": bool(core.listeners),
                                    "printer_name": core.printer_name, "printer_size": list(core.label_size)})
             live = live_param(self.path)  # ?live=<id> picks a past live; none = the current one
             if p == "/api/search":  # the buyer search with "All lives" on
@@ -591,10 +622,10 @@ def make_handler(core, token):
             elif p == "/api/testprint":
                 core.printq.submit(None, core._label("sublink_test", "Test print", 100, 1, 0))
                 r = {"ok": True}
-            elif p == "/api/handle":
-                r = core.set_handle(d.get("handle", ""))
+            elif p == "/api/handle":  # slot 2 = the optional second TikTok account
+                r = core.set_handle(d.get("handle", ""), 2 if d.get("slot") == 2 else 1)
             elif p == "/api/listen":
-                r = core.listen(d.get("handle", ""))
+                r = core.listen(d.get("handle", ""), d.get("handle2"))
             else:
                 return self._json({"error": "not found"}, 404)
             self._json(r, 400 if "error" in r else 200)

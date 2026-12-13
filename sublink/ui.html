@@ -361,12 +361,15 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
       <label class="field"><span class="lbl">Your TikTok @handle</span>
         <input id="h" placeholder="@yourshop" autocapitalize="off" spellcheck="false" aria-describedby="hLock">
       </label>
-      <p class="hint" id="hLock" hidden style="margin:-6px 0 10px">🔒 Locked while auto-capture is on. Turn it off to change the handle.</p>
+      <label class="field"><span class="lbl">Second account <span style="font-weight:400">(optional)</span></span>
+        <input id="h2" placeholder="@yourothershop" autocapitalize="off" spellcheck="false" aria-describedby="hLock">
+      </label>
+      <p class="hint" id="hLock" hidden style="margin:-6px 0 10px">🔒 Locked while auto-capture is on. Turn it off to change the handles.</p>
       <button class="switch" id="ttSwitch" role="switch" aria-checked="false" aria-describedby="ttStatus">
         <span class="track" aria-hidden="true"><span class="knob"></span></span>
         <span class="lbl">Auto-capture <b id="ttState">OFF</b></span>
       </button>
-      <p class="hint tip">Reads pinned comments with just your @handle, no TikTok login. Turn it on once: it stays on after restarts and connects by itself when you go live. If it ever stops, add buyers by hand on the Live tab.</p>
+      <p class="hint tip">Reads pinned comments with just your @handle, no TikTok login. With a second account, both are watched at once: whichever goes live is captured, no switching. Turn it on once: it stays on after restarts and connects by itself when you go live. If it ever stops, add buyers by hand on the Live tab.</p>
     </div>
 
     <div class="panel">
@@ -752,15 +755,20 @@ $('h').onchange=async()=>{
   toast(r.error||'Handle saved on all devices');
 };
 $('h').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('h').blur()}};
+$('h2').onchange=async()=>{ // empty = no second account
+  const r=await api('/api/handle',{handle:$('h2').value.trim(),slot:2});
+  toast(r.error||($('h2').value.trim()?'Second account saved on all devices':'Second account removed'));
+};
+$('h2').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('h2').blur()}};
 function setSwitch(on){
   $('ttSwitch').setAttribute('aria-checked',on);$('ttState').textContent=on?'ON':'OFF';
-  $('h').readOnly=on;$('hLock').hidden=!on; // handle locked while capturing
+  $('h').readOnly=$('h2').readOnly=on;$('hLock').hidden=!on; // handles locked while capturing
 }
 $('ttSwitch').onclick=async()=>{
   const sw=$('ttSwitch'),turnOn=sw.getAttribute('aria-checked')!=='true';
   if(turnOn&&!$('h').value.trim()){toast('Type your TikTok @handle first');return $('h').focus()}
   sw.setAttribute('aria-busy','true');
-  const r=await api('/api/listen',{handle:turnOn?$('h').value:''});
+  const r=await api('/api/listen',{handle:turnOn?$('h').value:'',handle2:$('h2').value.trim()});
   sw.removeAttribute('aria-busy');
   if(r.error)return toast(r.error);
   if(r.ok===false)return toast('That is not a valid TikTok @handle');
@@ -784,8 +792,10 @@ function renderTop(){
   const s=state.status||{};
   $('dPrint').className='dot '+(s.printer_error?'bad':'ok');$('dPrint').textContent='Printer: '+(s.printer||'?')+(s.printer_error?' ⚠':'');
   const tt=s.listener||'off';
-  $('dTT').className='dot '+({connected:'ok',off:'',starting:'wait',connecting:'wait',not_live:'wait',disconnected:'wait'}[tt]??'bad');$('dTT').textContent='TikTok: '+tt.replace('_',' ');
-  $('ttStatus').textContent=tt.replace('_',' ');
+  const det=s.listener_detail, liveAcct=det&&Object.keys(det).find(h=>det[h]==='connected');
+  $('dTT').className='dot '+({connected:'ok',off:'',starting:'wait',connecting:'wait',not_live:'wait',disconnected:'wait'}[tt]??'bad');
+  $('dTT').textContent='TikTok: '+tt.replace('_',' ')+(liveAcct?' (@'+liveAcct+')':'');
+  $('ttStatus').textContent=det?Object.entries(det).map(([h,v])=>'@'+h+': '+v.replace('_',' ')).join(' · '):tt.replace('_',' ');
   $('prNow').textContent=(s.printer==='dry-run'?'no printer (labels saved as files)':s.printer)+(s.printer_error?' ⚠ '+s.printer_error:'');
   renderChips();
 }
@@ -963,6 +973,7 @@ async function load(){
   // Shared settings follow the PC on every screen, except a field someone is typing in right now.
   const idle=el=>document.activeElement!==el;
   if(idle($('h')))$('h').value=d.tiktok_handle?'@'+d.tiktok_handle:'';
+  if(idle($('h2')))$('h2').value=d.tiktok_handle2?'@'+d.tiktok_handle2:'';
   if(idle($('prName'))&&[...$('prName').options].some(o=>o.value===d.printer_name))$('prName').value=d.printer_name;
   if(view==='setup')renderBt();
   if(idle($('prW'))&&idle($('prH'))&&d.printer_size)[$('prW').value,$('prH').value]=d.printer_size;
