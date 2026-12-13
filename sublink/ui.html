@@ -177,7 +177,15 @@ html.bg-on .card.jj{border-color:var(--bad)}
 .pill{font-size:13px;padding:6px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--mut)}
 .pill b{color:var(--fg)}.pill.ok{border-color:#1f9d55}.pill.ok b{color:#1f9d55}
 .stat.warn b{color:var(--warn)}
-.paidcols{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.paidcols{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}
+.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:32px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary h2{margin:0;flex:1}
+.fold>summary::after{content:"▾";color:var(--mut);transition:transform .15s}
+.fold:not([open])>summary::after{transform:rotate(-90deg)}
+.fold[open]>summary{margin-bottom:10px}
+.fold .cnt{font-size:13px;font-weight:700;color:var(--fg);white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.fold>summary::after{transition:none}}
 @media(min-width:760px){.paidcols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 #vPaid .panel{margin-bottom:16px}
 #paidSetup summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}.paidcols .panel{margin-bottom:0}
@@ -323,12 +331,14 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
   </div>
   <p class="hint" id="paidHelp" style="margin:8px 0 14px">Buyers of this live who checked out in TikTok Shop. The SubLink Chrome extension reads your seller centre's <b>To ship</b> page while it's open in Chrome, shows the full names of this live's orders, and updates this every 30 seconds.</p>
   <div class="paidcols">
-    <div class="panel"><h2>Paid</h2><ul class="plist2" id="paidList"></ul></div>
-    <div class="panel"><h2>Not paid yet</h2><ul class="plist2" id="unpaidList"></ul></div>
+    <details class="panel fold" id="foldPaid"><summary><h2>Paid</h2><span class="cnt" id="cntPaid"></span></summary>
+      <ul class="plist2" id="paidList"></ul></details>
+    <details class="panel fold" id="foldUnpaid" open><summary><h2>Not paid yet</h2><span class="cnt" id="cntUnpaid"></span></summary>
+      <ul class="plist2" id="unpaidList"></ul></details>
   </div>
-  <div class="panel" id="unmatchedBox" hidden><h2>Paid, but no buyer on the board</h2>
+  <details class="panel fold" id="unmatchedBox" hidden><summary><h2>Paid, but no buyer on the board</h2><span class="cnt" id="cntUnmatched"></span></summary>
     <p class="hint" style="margin:0 0 8px">Not on this live's board (or the name couldn't be shown). Check these by hand: the order number is in TikTok Shop.</p>
-    <ul class="plist2" id="unmatchedList"></ul></div>
+    <ul class="plist2" id="unmatchedList"></ul></details>
   <details class="panel" id="paidSetup">
     <summary>Set up the Chrome extension (once)</summary>
     <ol class="hint" style="padding-left:18px;margin:6px 0 0;line-height:1.6">
@@ -917,6 +927,10 @@ async function loadPaid(){
       ?`<button class="jjbtn on" data-a="joyjoy" data-u="${esc(b.username)}" data-on="0" title="Take the JOYJOY mark off">✓ JOYJOY</button>`
       :`<button class="jjbtn" data-a="joyjoy" data-u="${esc(b.username)}" data-on="1" title="Mark as JOYJOY: their cards show red if they mine again">JOYJOY</button>`}</span></li>`).join('')||'<li class="empty">Everyone has paid.</li>';
   $('unmatchedBox').hidden=!d.unmatched.length;
+  const sum=list=>peso(list.reduce((n,x)=>n+(x.paid??x.total),0));
+  $('cntPaid').textContent=`${d.paid.length} · ${sum(d.paid)}`;
+  $('cntUnpaid').textContent=`${d.unpaid.length} · ${sum(d.unpaid)}`;
+  $('cntUnmatched').textContent=`${d.unmatched.length} · ${sum(d.unmatched)}`;
   $('unmatchedList').innerHTML=d.unmatched.map(o=>`<li><span class="who">${o.user?'@'+esc(o.user):o.mask?esc(o.mask):'<span class="nk">name not shown</span>'}</span><span class="amt">${peso(o.total)}</span><span class="sub">order ${esc(o.id)} · ${ago(o.ts)}</span></li>`).join('');
 }
 
@@ -928,6 +942,12 @@ async function setJoyjoy(u,on){
   toast(on?`@${u} marked JOYJOY`:`JOYJOY taken off @${u}`);renderBoard();if(view==='paid')loadPaid();
 }
 $('unpaidList').onclick=e=>{const b=e.target.closest('button[data-a="joyjoy"]');if(b)setJoyjoy(b.dataset.u,b.dataset.on==='1')};
+
+// Paid tab lists fold open/closed; each device remembers how they were left.
+for(const id of ['foldPaid','foldUnpaid','unmatchedBox']){
+  try{const v=localStorage.getItem('fold:'+id);if(v)$(id).open=v==='open'}catch(e){}
+  $(id).addEventListener('toggle',()=>{try{localStorage.setItem('fold:'+id,$(id).open?'open':'closed')}catch(e){}});
+}
 
 function showView(){
   view=['mines','paid','prices','setup'].includes(location.hash.slice(1))?location.hash.slice(1):'live';
