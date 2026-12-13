@@ -12,6 +12,7 @@ import time
 from .store import clean_handle
 
 MASK = re.compile(r"^([^*\s])(\*+)([^*\s])$")
+UNPAID = re.compile(r"cancel|unpaid|awaiting payment|pending payment|^pending$", re.I)  # not (or no longer) paid
 EARLY = 600          # an order up to 10 minutes before "Start new live" still counts for this live
 FIRST_MARGIN = 1800  # ... and up to 30 minutes before the live's first mine
 
@@ -58,18 +59,24 @@ class Paid:
                 oid = str(o.get("id", ""))
                 if not re.fullmatch(r"\d{10,24}", oid) or not o.get("live"):
                     continue
+                if UNPAID.search(str(o.get("status") or "")):  # cancelled (or not paid): drop it if we had it
+                    changed = saved.pop(oid, None) is not None or changed
+                    continue
                 ts = o.get("ts")
                 ts = float(ts) if isinstance(ts, (int, float)) else None
                 if ts is not None and ts < since:
                     continue  # paid in an earlier live
-                user = clean_handle(str(o.get("username") or "")) or ""  # full name, if it was revealed
+                user = clean_handle(str(o.get("username") or "")) or ""  # full @username, if it was shown
+                name = " ".join(str(o.get("name") or "").split())[:60]     # or the display name TikTok shows
                 if oid not in saved:
                     saved[oid] = {"mask": str(o.get("buyer", ""))[:40].strip(), "total": money(o.get("total")),
-                                  "ts": ts, "first": time.time(), "user": user}
+                                  "ts": ts, "first": time.time(), "user": user, "name": name}
                     changed = True
-                elif user and saved[oid].get("user") != user:
-                    saved[oid]["user"] = user
-                    changed = True
+                else:
+                    for k, v in (("user", user), ("name", name)):
+                        if v and saved[oid].get(k) != v:
+                            saved[oid][k] = v
+                            changed = True
             if changed:
                 self.store.set_config(self._key(sid), saved)
         self.seen = time.time()
@@ -85,10 +92,15 @@ class Paid:
         got = {}  # username -> [orders]
         unmatched = []
         for oid, o in sorted(orders.items(), key=lambda kv: kv[1].get("ts") or kv[1]["first"]):
-            user = o.get("user")
-            cands = ([c for c in board if c["username"] == user] if user  # revealed: exact
-                     else [c for c in board if masked_match(o["mask"], c["username"])])
-            row = {"id": oid, "mask": o["mask"], "user": user or "", "total": o["total"], "ts": o.get("ts") or o["first"]}
+            user, name = o.get("user"), (o.get("name") or "").casefold()
+            if user:  # the @username was shown: exact
+                cands = [c for c in board if c["username"] == user]
+            elif name:  # a display name: the buyer's nickname (or @username) on the board
+                cands = [c for c in board if name in ((c["nickname"] or "").strip().casefold(), c["username"])]
+            else:
+                cands = [c for c in board if masked_match(o["mask"], c["username"])]
+            row = {"id": oid, "mask": o["mask"], "user": user or "", "name": o.get("name") or "",
+                   "total": o["total"], "ts": o.get("ts") or o["first"]}
             if not cands:
                 unmatched.append(row)
                 continue

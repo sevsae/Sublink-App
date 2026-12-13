@@ -335,7 +335,7 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
     <p class="stat" id="paidStat" style="margin:0;flex:1">TikTok Shop <b id="paidConn">not connected</b></p>
     <div class="pills" aria-live="polite"><span class="pill ok">Paid <b id="paidN">0</b></span><span class="pill">Not yet <b id="unpaidN">0</b></span><span class="pill">Paid ₱<b id="paidSum">0</b></span></div>
   </div>
-  <p class="hint" id="paidHelp" style="margin:8px 0 14px">Buyers of this live who checked out in TikTok Shop. The SubLink Chrome extension reads your seller centre's <b>To ship</b> page while it's open in Chrome, shows the full names of this live's orders, and updates this every 30 seconds.</p>
+  <p class="hint" id="paidHelp" style="margin:8px 0 14px">Buyers of this live who checked out in TikTok Shop. The SubLink Chrome extension reads your seller centre's <b>All</b> orders list while it's open in Chrome (paid orders count whether they're still to ship or already shipped; cancelled ones don't), shows the full names of this live's orders, and updates this every 30 seconds.</p>
   <div class="paidcols">
     <details class="panel fold" id="foldPaid"><summary><h2>Paid</h2><span class="cnt" id="cntPaid"></span></summary>
       <ul class="plist2" id="paidList"></ul></details>
@@ -947,7 +947,7 @@ async function loadPaid(){
   $('cntPaid').textContent=`${d.paid.length} · ${sum(d.paid)}`;
   $('cntUnpaid').textContent=`${d.unpaid.length} · ${sum(d.unpaid)}`;
   $('cntUnmatched').textContent=`${d.unmatched.length} · ${sum(d.unmatched)}`;
-  $('unmatchedList').innerHTML=d.unmatched.map(o=>`<li><span class="who">${o.user?'@'+esc(o.user):o.mask?esc(o.mask):'<span class="nk">name not shown</span>'}</span><span class="amt">${peso(o.total)}</span><span class="sub">order ${esc(o.id)} · ${ago(o.ts)}</span></li>`).join('');
+  $('unmatchedList').innerHTML=d.unmatched.map(o=>`<li><span class="who">${o.user?'@'+esc(o.user):o.name?esc(o.name):o.mask?esc(o.mask):'<span class="nk">name not shown</span>'}</span><span class="amt">${peso(o.total)}</span><span class="sub">order ${esc(o.id)} · ${ago(o.ts)}</span></li>`).join('');
   for(const id of PAID_LISTS){capList($(id));$(id).scrollTop=keep[id];moreBelow($(id))}
 }
 

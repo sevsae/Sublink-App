@@ -635,6 +635,25 @@ class T(unittest.TestCase):
         self.assertIn("ok", again.mine("@old_bad", "", price=100))                 # can mine again, card shows red
         again.store.db.close()
 
+    def test_paid_status_and_display_names(self):
+        now = time.time()
+        self.core.mine("@maria.c", "Maria Clara", price=150)
+        self.core.mine("@bea_store", "Bea", price=99)
+        o = {"id": "587700000000000021", "live": True, "buyer": "", "name": "Maria Clara", "total": "150",
+             "ts": now, "status": "Awaiting collection"}                          # shipping arranged: still paid
+        self.assertTrue(self.core.paid.update([o]))
+        s = self.core.paid.summary()
+        self.assertEqual([b["username"] for b in s["paid"]], ["maria.c"])        # display name -> nickname
+        shipped = {"id": "587700000000000022", "live": True, "buyer": "b*******e", "username": "bea_store",
+                   "total": "99", "ts": now, "status": "Shipped"}
+        self.core.paid.update([shipped])
+        self.assertIn("bea_store", [b["username"] for b in self.core.paid.summary()["paid"]])
+        self.assertTrue(self.core.paid.update([dict(shipped, status="Canceled")]))  # cancelled later: not paid
+        self.assertNotIn("bea_store", [b["username"] for b in self.core.paid.summary()["paid"]])
+        self.core.paid.update([{"id": "587700000000000023", "live": True, "name": "Someone Else", "total": "1",
+                                "ts": now, "status": "Awaiting shipment"}])
+        self.assertEqual([u["name"] for u in self.core.paid.summary()["unmatched"]], ["Someone Else"])
+
     def test_tablet_pairing(self):
         self.core.token = "k" * 22
         r = self.core.pair_request("Samsung  SM-X200\n")

@@ -1,4 +1,4 @@
-const TO_SHIP = "https://seller-ph.tiktok.com/order?order_status[]=1&selected_sort=11&tab=to_ship";
+const ORDERS = "https://seller-ph.tiktok.com/order?selected_sort=6&tab=all"; // All orders, newest first
 const view = document.getElementById("view");
 const ask = (msg) => chrome.runtime.sendMessage(msg);
 let timer;
@@ -23,12 +23,12 @@ async function render() {
                                        : `<span class="bad">${last.error}</span> (${when})`)
                             : "Nothing sent yet."}</p>
     <label class="muted" style="display:flex;gap:6px;margin:0 0 10px"><input type="checkbox" id="reveal"> Show full names automatically (clicks TikTok's eye button once per LIVE order of this live)</label>
-    <p class="muted">Keep the <b>To ship</b> page open in a tab during the live. It never changes your orders, and reloads that tab every minute while you're not using it.</p>
-    <button class="p" id="open">Open To ship page</button><button id="forget">Disconnect</button>`);
+    <p class="muted">Keep the <b>All</b> orders list open in a tab during the live (the button below), so orders count even after they're shipped. It never changes your orders. While you're not using that tab it pages back through this live's orders and reloads it every minute.</p>
+    <button class="p" id="open">Open orders page</button><button id="forget">Disconnect</button>`);
   const box = document.getElementById("reveal");
   box.checked = (await chrome.storage.local.get("reveal")).reveal !== false;
   box.onchange = () => chrome.storage.local.set({ reveal: box.checked });
-  document.getElementById("open").onclick = () => chrome.tabs.create({ url: TO_SHIP });
+  document.getElementById("open").onclick = () => chrome.tabs.create({ url: ORDERS });
   document.getElementById("forget").onclick = async () => { await ask({ type: "forget" }); render(); };
 }
 

@@ -28,7 +28,8 @@ during the live.
 **Paid tab (who checked out in TikTok Shop):** install the Chrome extension once on the PC: unzip
 `SubLink-Chrome-Extension.zip`, open `chrome://extensions`, turn on **Developer mode**, **Load unpacked**,
 pick the folder. Click its toolbar icon → **Connect to SubLink** → **Allow** on SubLink. During the live keep
-TikTok Shop's **To ship** page open in Chrome: the Paid tab and the green **Paid** badges update every 30 s.
+TikTok Shop's **All** orders list open in Chrome (the extension's **Open orders page** button; orders count even after
+they're shipped, cancelled ones don't): the Paid tab and the green **Paid** badges update every 30 s.
 The extension never changes your orders: it clicks TikTok's eye button once per LIVE order of the current
 live to show the full @username (can be turned off in its popup). If a name can't be shown, SubLink matches
 the masked name's first and last letter and length to buyers of the current live.
