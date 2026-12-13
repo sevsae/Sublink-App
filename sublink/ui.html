@@ -17,9 +17,9 @@ html.bg-on{--bg:#0a0a0b;--card:rgba(16,16,18,.55);--fg:#f4f4f5;--mut:#b4b4ba;--l
   --acc:#d3212f;--acc-fg:#fff;--bad:#ff6b6b;--warn:#f2c14e;--chip:rgba(211,33,47,.22);color-scheme:dark;background:#000}
 html.bg-on body{background:transparent}
 html.bg-on body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background:linear-gradient(rgba(0,0,0,.58),rgba(0,0,0,.58)),url(/bg.jpg) center/contain no-repeat,#000}
+  background:linear-gradient(rgba(0,0,0,.58),rgba(0,0,0,.58)),var(--bgt,url(/bg.jpg)) center/contain no-repeat,#000}
 @media (min-aspect-ratio:1/1){ /* landscape screens (PC, tablet sideways): the wide photo, filling the screen */
-  html.bg-on body::before{background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.6)),url(/bg-wide.jpg) center/cover no-repeat,#000}}
+  html.bg-on body::before{background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,.6)),var(--bgw,url(/bg-wide.jpg)) center/cover no-repeat,#000}}
 html.bg-on header{background:rgba(8,8,10,.6);border-bottom-color:var(--line)}
 html.bg-on header,html.bg-on .panel,html.bg-on .card,html.bg-on table.mt,html.bg-on .note,html.bg-on .tabs a[aria-current="page"]{
   -webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
@@ -178,6 +178,12 @@ html.bg-on .card.jj{border-color:var(--bad)}
 .pill{font-size:13px;padding:6px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--mut)}
 .pill b{color:var(--fg)}.pill.ok{border-color:#1f9d55}.pill.ok b{color:#1f9d55}
 .stat.warn b{color:var(--warn)}
+.bgprev{display:flex;gap:8px;align-items:flex-end;margin:2px 0 10px}
+.bgprev img{height:72px;border-radius:8px;border:1px solid var(--line);object-fit:cover;background:#000}
+#bgPrevW{width:128px}#bgPrevT{width:44px}
+label.btnlike{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+label.btnlike.p{background:var(--acc);color:var(--acc-fg);border-color:var(--acc);font-weight:600}
+label.btnlike:focus-within{outline:3px solid var(--acc);outline-offset:2px}
 .paidcols{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}
 .paidcols:not(:has(.fold:not([open]))){align-items:stretch} /* both open: equal panels; a closed one stays small */
 .fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:32px}
@@ -400,6 +406,15 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
     <div class="panel" id="lookPanel">
       <h2>Look</h2>
       <label class="ck" style="margin:0"><input type="checkbox" id="bgToggle"> Show poster background on this device</label>
+      <div class="field" style="margin:12px 0 0"><span class="lbl">Background picture</span>
+        <div class="bgprev"><img id="bgPrevW" alt="Background on the PC and tablets"><img id="bgPrevT" alt="Background on phones"></div>
+        <div class="row" style="flex-wrap:wrap" id="bgBtns">
+          <label class="btnlike p">Change picture<input type="file" accept="image/*" id="bgPick" hidden></label>
+          <label class="btnlike">Phone picture<input type="file" accept="image/*" id="bgPickTall" hidden></label>
+          <button class="ghost" id="bgReset" hidden>Back to original</button>
+        </div>
+        <p class="hint" id="bgHint" style="margin:6px 0 0">Change picture sets it on every screen. Phone picture is an optional different one for phones held upright. JPG or PNG; big photos are shrunk.</p>
+      </div>
     </div>
   </div>
 
@@ -514,6 +529,33 @@ $('prSave').onclick=async()=>{
   toast(r.error||'Printer saved');
 };
 $('prTest').onclick=async()=>{const r=await api('/api/testprint',{});toast(r.error||'Test label sent')};
+// Background picture (saved on the PC, shown on every screen). The tablet app can't pick files: change it on the PC.
+function applyBg(bg){
+  const v=bg||{},st=document.documentElement.style;
+  st.setProperty('--bgw',`url(/bg-wide.jpg?v=${v.wide||0})`);st.setProperty('--bgt',`url(/bg.jpg?v=${v.tall||0})`);
+  if($('bgPrevW').dataset.v!==String(v.wide||0)){$('bgPrevW').src=`/bg-wide.jpg?v=${v.wide||0}`;$('bgPrevW').dataset.v=v.wide||0}
+  if($('bgPrevT').dataset.v!==String(v.tall||0)){$('bgPrevT').src=`/bg.jpg?v=${v.tall||0}`;$('bgPrevT').dataset.v=v.tall||0}
+  $('bgReset').hidden=!(v.wide||v.tall);
+}
+async function uploadBg(slot,file){
+  if(!file)return;
+  if(file.size>15*1024*1024)return toast('That picture is too big (15 MB at most)');
+  toast('Uploading the picture…');
+  let r;
+  try{r=await fetch('/api/background?slot='+slot,{method:'POST',headers:{'X-Token':T,'Content-Type':file.type||'application/octet-stream'},body:file}).then(x=>x.json())}
+  catch(e){r={error:'Could not reach the PC'}}
+  if(r.error)return toast(r.error);
+  if(!bgOn){bgOn=true;document.documentElement.classList.add('bg-on');$('bgToggle').checked=true;try{localStorage.setItem('bg','on')}catch(e){}}
+  toast(slot==='tall'?'Phone picture changed on every phone':'Background changed on every screen');load();
+}
+$('bgPick').onchange=e=>{uploadBg('both',e.target.files[0]);e.target.value=''};
+$('bgPickTall').onchange=e=>{uploadBg('tall',e.target.files[0]);e.target.value=''};
+$('bgReset').onclick=async()=>{
+  if(!await ask('Go back to the original background?','Your pictures are removed from every screen.','Use original','Keep mine'))return;
+  const r=await api('/api/background/reset',{});toast(r.error||'Original background back');load();
+};
+if(window.SubLinkApp){$('bgBtns').hidden=true;$('bgHint').textContent='To change the picture, use SubLink on the PC (or a phone browser).'}
+
 $('bgToggle').onchange=e=>{bgOn=e.target.checked;document.documentElement.classList.toggle('bg-on',bgOn);
   try{localStorage.setItem('bg',bgOn?'on':'off')}catch(err){}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1008,7 +1050,7 @@ async function load(){
   $('noauth').style.display=d.error==='unauthorized'?'block':'none'; // banner sits above every tab
   if(d.error==='unauthorized'){$('board').innerHTML='<p class="empty">Open the link shown in the SubLink window on the PC (it contains the access key).</p>';return}
   if(d.error)return;
-  state=d;presets=d.presets||[];renderTop();renderBoard();renderPairs(d.pairing||[]);
+  state=d;presets=d.presets||[];renderTop();renderBoard();renderPairs(d.pairing||[]);applyBg(d.bg);
   $('paidCount').hidden=!(d.paid||[]).length;$('paidCount').textContent=(d.paid||[]).length;
   // Shared settings follow the PC on every screen, except a field someone is typing in right now.
   const idle=el=>document.activeElement!==el;

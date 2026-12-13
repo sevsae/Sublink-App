@@ -11,6 +11,14 @@ from sublink.printing import label  # noqa: E402
 from sublink.store import clean_handle  # noqa: E402
 
 
+def _png():
+    import io as _io
+    from PIL import Image
+    buf = _io.BytesIO()
+    Image.new("RGB", (64, 32), "blue").save(buf, "PNG")
+    return buf.getvalue()
+
+
 def tspl_text(data):
     """A label's TSPL as text, with the picture bytes of BITMAP commands (the price tag) left out."""
     import re
@@ -467,6 +475,16 @@ class T(unittest.TestCase):
             self.assertEqual(call("/api/joyjoy", {"username": "zz_top"}, token="x")[0], 401)
             self.assertIn("buyers", json.loads(call("/api/search?q=an")[1]))
             self.assertEqual(call("/api/search?q=an", token="x")[0], 401)
+            pic = _png()
+            req = urllib.request.Request(base + "/api/background?slot=wide", pic, {"X-Token": "tok", "Content-Type": "image/png"})
+            with urllib.request.urlopen(req) as r:
+                self.assertEqual(json.loads(r.read()), {"ok": True})
+            with urllib.request.urlopen(base + "/bg-wide.jpg") as r:                 # the picture everyone gets
+                with open(self.core.bg_path("wide"), "rb") as f:
+                    self.assertEqual(r.read(), f.read())
+            self.assertEqual(json.loads(call("/api/board")[1])["bg"]["tall"], 0)     # phones keep the original
+            bad = urllib.request.Request(base + "/api/background", pic, {"X-Token": "x"})
+            self.assertRaises(urllib.error.HTTPError, urllib.request.urlopen, bad)    # the key is needed
             self.assertEqual(json.loads(call("/api/printjob?wait=0")[1]), {"use": False})  # PC prints itself
             self.assertEqual(call("/api/printjob?wait=0", token="x")[0], 401)
             self.core.choose_printer("@tablet", 50, 30)
@@ -653,6 +671,22 @@ class T(unittest.TestCase):
         self.core.paid.update([{"id": "587700000000000023", "live": True, "name": "Someone Else", "total": "1",
                                 "ts": now, "status": "Awaiting shipment"}])
         self.assertEqual([u["name"] for u in self.core.paid.summary()["unmatched"]], ["Someone Else"])
+
+    def test_custom_background(self):
+        import io as _io
+        from PIL import Image
+        buf = _io.BytesIO()
+        Image.new("RGB", (4000, 1000), "red").save(buf, "PNG")
+        self.assertEqual(self.core.backgrounds(), {"wide": 0, "tall": 0})
+        self.assertEqual(self.core.set_background("both", buf.getvalue()), {"ok": True})
+        v = self.core.backgrounds()
+        self.assertTrue(v["wide"] and v["tall"])
+        with Image.open(self.core.bg_path("wide")) as im:
+            self.assertEqual(max(im.size), 2560)                                   # big photos are shrunk
+        self.assertIn("error", self.core.set_background("both", b"not a picture"))
+        self.assertIn("error", self.core.set_background("sideways", buf.getvalue()))
+        self.assertEqual(self.core.reset_background(), {"ok": True})
+        self.assertEqual(self.core.backgrounds(), {"wide": 0, "tall": 0})
 
     def test_tablet_pairing(self):
         self.core.token = "k" * 22

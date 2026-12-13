@@ -33,6 +33,8 @@ STATIC = {"/": (UI, "text/html; charset=utf-8"),
           "/bg.jpg": (os.path.join(os.path.dirname(__file__), "bg.jpg"), "image/jpeg"),            # phones (tall)
           "/bg-wide.jpg": (os.path.join(os.path.dirname(__file__), "bg-wide.jpg"), "image/jpeg")}  # PCs (wide)
 MAX_PRICE, MAX_QTY, MAX_PER_BUYER_PER_MIN = 50000, 99, 12
+MAX_BG = 15 * 1024 * 1024  # an uploaded background picture (it's shrunk and saved as a JPG)
+BG_FILES = {"/bg-wide.jpg": "wide", "/bg.jpg": "tall"}  # PC / tablet sideways, phones upright
 PAIR_TTL, MAX_PAIR_WAITING = 120, 5  # a tablet's "may I connect?" waits 2 minutes for Allow on the PC
 DEFAULT_PRESETS, MAX_PRESETS = [50, 100, 150, 200, 250, 300, 500], 30
 log = logging.getLogger("sublink")
@@ -390,6 +392,39 @@ class Core:
                 self.store.blacklist_remove(u)
         log.info("blacklist moved to JOYJOY: %s", ", ".join(sorted(old)))
 
+    # ---- background picture (Setup -> Look): one for wide screens, one for phones held upright ----
+    def bg_path(self, slot):
+        return os.path.join(self.data_dir, f"bg-custom-{slot}.jpg")
+
+    def backgrounds(self):
+        """{"wide": version, "tall": version}: 0 = SubLink's own picture."""
+        return {s: int(os.path.getmtime(self.bg_path(s))) if os.path.exists(self.bg_path(s)) else 0
+                for s in ("wide", "tall")}
+
+    def set_background(self, slot, data):
+        """Save a picture as the background ("both", "wide" or "tall"), shrunk to at most 2560 px."""
+        slots = ("wide", "tall") if slot == "both" else (slot,) if slot in ("wide", "tall") else ()
+        if not slots:
+            return {"error": "unknown background"}
+        try:
+            from PIL import Image, ImageOps
+            im = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))  # phone photos: the right way up
+            im = im.convert("RGB")
+            im.thumbnail((2560, 2560))
+        except Exception:  # noqa: BLE001 - anything that isn't a picture
+            return {"error": "SubLink can't read that picture. Use a JPG or PNG."}
+        for s in slots:
+            im.save(self.bg_path(s), "JPEG", quality=85, optimize=True)
+        self.publish("status")  # every screen shows the new picture
+        return {"ok": True}
+
+    def reset_background(self):
+        for s in ("wide", "tall"):
+            if os.path.exists(self.bg_path(s)):
+                os.remove(self.bg_path(s))
+        self.publish("status")
+        return {"ok": True}
+
     def joyjoy(self):
         """Buyers marked JOYJOY (mined before but didn't pay). They can still mine: their cards just
         show red, on every screen, in every live, until the mark is taken off."""
@@ -464,7 +499,10 @@ def make_handler(core, token):
             p = urlparse(self.path).path
             if p in STATIC:  # page + background images; none holds store data, so no key
                 path, ctype = STATIC[p]
-                b = open(path, "rb").read()
+                if p in BG_FILES and os.path.exists(core.bg_path(BG_FILES[p])):
+                    path = core.bg_path(BG_FILES[p])  # a picture chosen in Setup -> Look
+                with open(path, "rb") as f:  # closed at once: a new background can replace the file
+                    b = f.read()
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(b)))
@@ -483,6 +521,7 @@ def make_handler(core, token):
                 return self._json({"board": board, "status": core.status_now(),
                                    "paid": [b["username"] for b in core.paid.summary(board)["paid"]],
                                    "joyjoy": core.joyjoy(),
+                                   "bg": core.backgrounds(),
                                    "price": core.price, "qty": core.qty, "free": core.free,
                                    "presets": core.store.get_config("presets", DEFAULT_PRESETS),
                                    "phone_url": core.phone_url(),
@@ -559,6 +598,15 @@ def make_handler(core, token):
         def do_POST(self):
             if not self._ok_host():
                 return self._json({"error": "unauthorized"}, 401)
+            if urlparse(self.path).path == "/api/background":  # a picture, not JSON
+                if not self._auth():
+                    return self._json({"error": "unauthorized"}, 401)
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 < size <= MAX_BG:
+                    return self._json({"error": "That picture is too big (15 MB at most)."}, 413)
+                slot = (parse_qs(urlparse(self.path).query).get("slot") or ["both"])[0]
+                r = core.set_background(slot, self.rfile.read(size))
+                return self._json(r, 400 if "error" in r else 200)
             n = min(int(self.headers.get("Content-Length") or 0), 65536)  # a page of 100 orders fits
             try:
                 d = json.loads(self.rfile.read(n) or b"{}")
@@ -621,6 +669,8 @@ def make_handler(core, token):
                     core.store.blacklist_add(u, d.get("reason", ""))
                     core.publish()
                     r = {"ok": True}
+            elif p == "/api/background/reset":  # back to SubLink's own pictures
+                r = core.reset_background()
             elif p == "/api/joyjoy":  # mark / unmark a buyer who mined but didn't pay
                 r = core.set_joyjoy(d.get("username"), bool(d.get("on", True)))
             elif p == "/api/unblacklist":
