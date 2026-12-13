@@ -35,12 +35,12 @@ class Paid:
         self.store = store
         self.seen = 0.0  # last time the extension sent the orders page
 
-    def since(self):
-        """When this live began, as far as orders go: its first mine (less 30 minutes, for an early
-        checkout), or "Start new live" if nothing is mined yet. Older checkouts belong to earlier lives,
-        even when "Start new live" wasn't pressed in between. The extension only reveals names from here on."""
-        start = (self.store.session_started() or 0) - EARLY
-        first = min((e["ts"] for e in self.store.events() if e["type"] == "mine"), default=None)
+    def since(self, sid=None):
+        """When a live (default: this one) began, as far as orders go: its first mine (less 30 minutes, for
+        an early checkout), or "Start new live" if nothing is mined yet. Older checkouts belong to earlier
+        lives, even when "Start new live" wasn't pressed in between. The extension only reveals names from here on."""
+        start = (self.store.session_started(sid) or 0) - EARLY
+        first = min((e["ts"] for e in self.store.events(sid) if e["type"] == "mine"), default=None)
         return max(start, first - FIRST_MARGIN) if first else start
 
     def _key(self, sid=None):
@@ -82,12 +82,13 @@ class Paid:
         self.seen = time.time()
         return changed
 
-    def summary(self, board=None):
-        """{paid: buyers with their orders, unpaid: buyers without, unmatched: orders we couldn't place,
-        online: extension sent something in the last 2 minutes, seen: when}."""
-        board = [c for c in (board if board is not None else self.store.board()) if c["items"]]
-        since = self.since()
-        orders = {k: o for k, o in self.store.get_config(self._key(), {}).items()
+    def summary(self, board=None, sid=None):
+        """For a live (default: this one, each live has its own list): {paid: buyers with their orders,
+        unpaid: buyers without, unmatched: orders we couldn't place, online: extension sent something in
+        the last 2 minutes, seen: when}."""
+        board = [c for c in (board if board is not None else self.store.board(sid)) if c["items"]]
+        since = self.since(sid)
+        orders = {k: o for k, o in self.store.get_config(self._key(sid), {}).items()
                   if o.get("ts") is None or o["ts"] >= since}  # saved before the live's first mine was known
         got = {}  # username -> [orders]
         unmatched = []

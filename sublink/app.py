@@ -539,8 +539,8 @@ def make_handler(core, token):
                 return self._json({"lives": core.store.lives()})
             if p == "/api/mines":
                 return self._json({"mines": core.store.mines(live)})
-            if p == "/api/paid":  # the Paid tab: who paid in TikTok Shop during this live
-                return self._json(core.paid.summary())
+            if p == "/api/paid":  # the Paid tab: who paid in TikTok Shop during this live (or ?live=<id>)
+                return self._json(core.paid.summary(sid=live_param(self.path)))
             if p == "/api/printjob":  # the SubLink app with a Bluetooth printer asks for the next label
                 if core.printq.backend is not core.tablet:
                     return self._json({"use": False})  # this PC prints the labels itself

@@ -469,6 +469,7 @@ class T(unittest.TestCase):
             self.assertTrue(json.loads(call("/api/paid", {"orders": []})[1])["ok"])
             self.assertEqual(call("/api/paid", {"orders": "nope"})[0], 400)
             self.assertIn("unpaid", json.loads(call("/api/paid")[1]))
+            self.assertIn("unpaid", json.loads(call(f"/api/paid?live={self.core.store.current_session()}")[1]))
             self.assertIn("paid", json.loads(call("/api/board")[1]))
             self.assertEqual(json.loads(call("/api/joyjoy", {"username": "@zz_top", "on": True})[1]), {"ok": True})
             self.assertEqual(json.loads(call("/api/board")[1])["joyjoy"], ["zz_top"])
@@ -687,6 +688,16 @@ class T(unittest.TestCase):
         self.assertIn("error", self.core.set_background("sideways", buf.getvalue()))
         self.assertEqual(self.core.reset_background(), {"ok": True})
         self.assertEqual(self.core.backgrounds(), {"wide": 0, "tall": 0})
+
+    def test_each_live_has_its_own_paid_list(self):
+        now = time.time()
+        self.core.mine("@ana_k", "Ana", price=150)
+        old = self.core.store.current_session()
+        self.core.paid.update([{"id": "587700000000000031", "live": True, "username": "ana_k", "total": "150",
+                                "ts": now, "status": "Awaiting shipment"}])
+        self.core.store.start_session()                                            # Start new live
+        self.assertEqual(self.core.paid.summary()["paid"], [])                     # a fresh, empty list
+        self.assertEqual([b["username"] for b in self.core.paid.summary(sid=old)["paid"]], ["ana_k"])  # old one kept
 
     def test_tablet_pairing(self):
         self.core.token = "k" * 22

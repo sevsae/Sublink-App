@@ -337,6 +337,7 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
 </section>
 
 <section id="vPaid" hidden>
+  <select id="plive" aria-label="Which live" style="width:100%;margin:0 0 10px"><option value="">This live (now)</option></select>
   <div class="paidhead">
     <p class="stat" id="paidStat" style="margin:0;flex:1">TikTok Shop <b id="paidConn">not connected</b></p>
     <div class="pills" aria-live="polite"><span class="pill ok">Paid <b id="paidN">0</b></span><span class="pill">Not yet <b id="unpaidN">0</b></span><span class="pill">Paid ₱<b id="paidSum">0</b></span></div>
@@ -357,7 +358,7 @@ label.ck input{width:20px;min-height:20px;margin-top:2px}
       <li>Download <b>SubLink-Chrome-Extension.zip</b> from the SubLink release page and unzip it.</li>
       <li>In Chrome, open <b>chrome://extensions</b>, switch on <b>Developer mode</b> (top right), click <b>Load unpacked</b> and pick the unzipped <b>SubLink-Chrome-Extension</b> folder.</li>
       <li>Click the SubLink icon in Chrome's toolbar → <b>Connect to SubLink</b>, then tap <b>Allow</b> here when SubLink asks (same code on both).</li>
-      <li>During the live, keep TikTok Shop's <b>To ship</b> page open in a Chrome tab (the extension's <b>Open To ship page</b> button). Set it to <b>100/page</b> at the bottom if you get more than 20 orders.</li>
+      <li>During the live, keep TikTok Shop's <b>All</b> orders list open in a Chrome tab (the extension's <b>Open orders page</b> button). It reads every page of the live by itself.</li>
     </ol>
     <p class="hint">It never changes your orders: it only clicks TikTok's eye button once per LIVE order of this live to show the full name (you can turn that off in the extension). It reloads that tab once a minute while you're not using it, but not while Quick Tag is tagging.</p>
   </details>
@@ -968,10 +969,20 @@ function capList(ul,rows=5){
 }
 const moreBelow=ul=>ul.classList.toggle('more',ul.scrollTop+ul.clientHeight<ul.scrollHeight-2); // fade = more to scroll
 for(const id of PAID_LISTS)$(id).addEventListener('scroll',()=>moreBelow($(id)),{passive:true});
+// Each live has its own Paid list ("Start new live" starts an empty one); past lives can be looked at.
+let paidLive='';
+async function loadPaidLives(){
+  const d=await api('/api/lives');if(d.error)return;
+  if(paidLive&&!d.lives.some(l=>String(l.id)===paidLive))paidLive='';
+  $('plive').innerHTML=d.lives.map(l=>`<option value="${l.current?'':l.id}" ${String(l.current?'':l.id)===paidLive?'selected':''}>${
+    l.current?'This live (now)':`${when(l.started)}${l.ended?' – '+(sameDay(l.started,l.ended)?tm(l.ended):when(l.ended)):''}`} · ${l.buyers} buyer${l.buyers===1?'':'s'}</option>`).join('');
+}
+$('plive').onchange=()=>{paidLive=$('plive').value;PAID_LISTS.forEach(id=>$(id).scrollTop=0);loadPaid()};
 async function loadPaid(){
-  const d=await api('/api/paid');if(d.error)return;
+  if(!$('plive').options.length||!loadPaid.lives){loadPaid.lives=true;loadPaidLives()}
+  const d=await api('/api/paid'+(paidLive?`?live=${paidLive}`:''));if(d.error)return;
   const keep=Object.fromEntries(PAID_LISTS.map(id=>[id,$(id).scrollTop]));
-  $('paidConn').textContent=d.online?'connected · updated '+ago(d.seen):d.seen?'not updating (last '+ago(d.seen)+'): open the To ship page in Chrome':'not connected yet: install the SubLink extension in Chrome';
+  $('paidConn').textContent=d.online?'connected · updated '+ago(d.seen):d.seen?'not updating (last '+ago(d.seen)+'): open the orders page in Chrome (SubLink icon → Open orders page)':'not connected yet: install the SubLink extension in Chrome';
   $('paidStat').classList.toggle('warn',!d.online);
   if(!d.seen)$('paidSetup').open=true; // never connected: show the steps
   $('paidN').textContent=d.paid.length;$('unpaidN').textContent=d.unpaid.length;
@@ -981,7 +992,7 @@ async function loadPaid(){
     <span class="sub">${b.orders.length} order${b.orders.length>1?'s':''} · board ${peso(b.total)} · ${b.items} item${b.items>1?'s':''}</span></li>`).join('')||'<li class="empty">Nobody yet.</li>';
   const jj=new Set(state.joyjoy||[]);
   $('unpaidList').innerHTML=d.unpaid.map(b=>`<li class="${jj.has(b.username)?'jjrow':''}">${who(b)}<span class="amt">${peso(b.total)}</span><span class="sub">${b.items} item${b.items>1?'s':''} on the board
-    ${jj.has(b.username)
+    ${paidLive?'':jj.has(b.username)
       ?`<button class="jjbtn on" data-a="joyjoy" data-u="${esc(b.username)}" data-on="0" title="Take the JOYJOY mark off">✓ JOYJOY</button>`
       :`<button class="jjbtn" data-a="joyjoy" data-u="${esc(b.username)}" data-on="1" title="Mark as JOYJOY: their cards show red if they mine again">JOYJOY</button>`}</span></li>`).join('')||'<li class="empty">Everyone has paid.</li>';
   $('unmatchedBox').hidden=!d.unmatched.length;
@@ -1016,7 +1027,7 @@ function showView(){
   $('vLive').hidden=view!=='live';$('vMines').hidden=view!=='mines';$('vPaid').hidden=view!=='paid';$('vPrices').hidden=view!=='prices';$('vSetup').hidden=view!=='setup';
   document.querySelectorAll('.tabs a').forEach(a=>{if(a.dataset.tab===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(view==='mines')loadMines();
-  if(view==='paid')loadPaid();
+  if(view==='paid'){loadPaid.lives=false;loadPaid()}
   if(view==='prices')renderPrices();
   if(view==='setup')loadPrinters();
 }
