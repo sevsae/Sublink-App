@@ -851,9 +851,10 @@ function renderTop(){
   $('dPrint').className='dot '+(s.printer_error?'bad':'ok');$('dPrint').textContent='Printer: '+(s.printer||'?')+(s.printer_error?' ⚠':'');
   const tt=s.listener||'off';
   const det=s.listener_detail, liveAcct=det&&Object.keys(det).find(h=>det[h]==='connected');
-  $('dTT').className='dot '+({connected:'ok',off:'',starting:'wait',connecting:'wait',not_live:'wait',disconnected:'wait'}[tt]??'bad');
-  $('dTT').textContent='TikTok: '+tt.replace('_',' ')+(liveAcct?' (@'+liveAcct+')':'');
-  $('ttStatus').textContent=det?Object.entries(det).map(([h,v])=>'@'+h+': '+v.replace('_',' ')).join(' · '):tt.replace('_',' ');
+  $('dTT').className='dot '+({connected:'ok',off:'',starting:'wait',connecting:'wait',not_live:'wait',disconnected:'wait',paused:'wait'}[tt]??'bad');
+  const say=v=>({blocked:'blocked by TikTok, retrying in a minute',paused:'waiting (other account is live)'}[v]||v.replace('_',' '));
+  $('dTT').textContent='TikTok: '+say(tt)+(liveAcct?' (@'+liveAcct+')':'');
+  $('ttStatus').textContent=det?Object.entries(det).map(([h,v])=>'@'+h+': '+say(v)).join(' · '):say(tt);
   $('prNow').textContent=(s.printer==='dry-run'?'no printer (labels saved as files)':s.printer)+(s.printer_error?' ⚠ '+s.printer_error:'');
   renderChips();
 }

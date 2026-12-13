@@ -329,7 +329,12 @@ class Core:
         return {"ok": True}
 
     # Capture status per account, best first: one account live is what matters.
-    TT_RANK = {"connected": 0, "connecting": 1, "starting": 2, "disconnected": 3, "not_live": 4}
+    TT_RANK = {"connected": 0, "connecting": 1, "starting": 2, "disconnected": 3, "blocked": 4, "not_live": 5,
+               "paused": 6}
+
+    def _may_check(self, handle):
+        """Only one live connection at a time: while one account is live, the other waits."""
+        return not any(s in ("connected", "connecting") for h, s in self.tt.items() if h != handle)
 
     def _tt_status(self, handle, s):
         self.tt[handle] = s
@@ -363,11 +368,12 @@ class Core:
             self.status.pop("listener_detail", None)
             self.publish("status")
             return {"ok": True}
-        for raw in (handle, handle2):
+        for i, raw in enumerate((handle, handle2)):
             key = clean_handle(raw) or str(raw or "")
             if not raw or key in self.listeners or key in self.tt:
                 continue
-            pl = PinListener(raw, self._on_pin, lambda s, k=key: self._tt_status(k, s))
+            pl = PinListener(raw, self._on_pin, lambda s, k=key: self._tt_status(k, s),
+                             may_check=lambda k=key: self._may_check(k), delay=7.0 * i)  # 2nd account: a bit later
             if pl.start():
                 self.listeners[pl.handle] = pl
                 if self.tt.get(key) in (None, "off"):  # the TikTok library takes a few seconds to load

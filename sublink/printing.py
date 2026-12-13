@@ -68,13 +68,11 @@ NAME_MAX = 25    # "@" + the longest TikTok username (24 characters)
 NICK_LEN = 20    # nicknames are cut here
 PRICE_LEN = 14   # the longest money line, e.g. "PHP 49,500 x99"
 
-# The invisible table every label is printed in, each row centred:
+# The invisible table every label is printed in, each row centred, the block in the middle:
 #
-#   @long.user.name.     <- row 1: the @name, bold; a long one goes on 2 lines
-#   _here_2024
+#   [ @long.user.na… ]   <- row 1: the @name in a filled (black) tag; a long one ends with "…"
 #   Nickname             <- row 2: the nickname, right under the name
-#
-#   PHP 450 x3           <- row 3: the price, bold, always on the bottom line
+#     PHP 450 x3         <- row 3: the price in heavy letters, no box
 #
 # Fonts per row, biggest style first: (name, nickname, price), each (font, x-mult, y-mult). A label
 # size uses the biggest style where a 25-character @name fits in 2 lines and all rows fit, so every
@@ -104,6 +102,7 @@ def _line_gap(char_h):
 
 
 TAG_PAD = 4  # dots of black bar above and below the price's digits
+NAME_SCALE = 1.1  # the @name tag's letters: a bit smaller than the price's, so g/y/p/_ fit inside the box
 
 
 def _table(width_mm, height_mm):
@@ -147,10 +146,12 @@ def _head(width_mm, height_mm, flip):
 PRICE_FONTS = ("seguibl.ttf", "arialbd.ttf")  # Segoe UI Black (Windows 10/11), else Arial Bold
 
 
-def _price_tag(text, digits_h, max_w, filled=True):
-    """The price as its own little tag, in its own font: white heavy digits on a black rounded bar
-    (filled), or black digits in an outlined box (not filled: "PHP ____", so a price can be written
-    in). A 1-bit picture as wide as a whole number of bytes, or None without Pillow or the fonts."""
+def _price_tag(text, digits_h, max_w, filled=True, cut=False, scale=1.3, box=True):
+    """Text in its own heavy font, as a 1-bit picture: white letters on a black rounded bar (filled:
+    the @name), black letters in an outlined box (filled=False), or plain black letters with no box
+    (box=False: the price; "PHP ____" then gets a line to write the price on). cut: keep the size and
+    end a too-long text with "…" (the @name) instead of shrinking it (the price). As wide as a whole
+    number of bytes, or None without Pillow or the fonts."""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
@@ -159,10 +160,17 @@ def _price_tag(text, digits_h, max_w, filled=True):
     if path is None:
         return None
     text = text.replace("____", " " * 6)  # no price yet: open space in the box to write it in
-    px = int(digits_h * 1.3)  # these fonts' digits are ~0.72 em tall: fills the row
-    while True:
+    px = int(digits_h * scale)  # these fonts' digits are ~0.72 em tall: fills the row
+    pad = max(6, digits_h // 2)
+    if cut:
         f = ImageFont.truetype(path, px)
-        pad = max(6, digits_h // 2)
+        full, short = text, text
+        while len(short) > 2 and f.getlength(short if short == full else short + "…") + 2 * pad > max_w:
+            short = short[:-1]
+        text = short if short == full else short.rstrip("._-") + "…"
+        tw = int(f.getlength(text)) + 2 * pad
+    while not cut:
+        f = ImageFont.truetype(path, px)
         tw = int(f.getlength(text)) + 2 * pad
         if tw <= max_w or px <= 8:
             break
@@ -171,12 +179,16 @@ def _price_tag(text, digits_h, max_w, filled=True):
     W = min((tw + 7) // 8 * 8, max_w // 8 * 8)
     img = Image.new("L", (W, th), 255)
     d = ImageDraw.Draw(img)
-    box = ((W - tw) // 2, 0, (W - tw) // 2 + tw - 1, th - 1)
-    if filled:
-        d.rounded_rectangle(box, radius=th // 3, fill=0)
-    else:
-        d.rounded_rectangle(box, radius=th // 3, outline=0, width=2)
-    d.text((W / 2, th / 2), text, font=f, fill=255 if filled else 0, anchor="mm")
+    frame = ((W - tw) // 2, 0, (W - tw) // 2 + tw - 1, th - 1)
+    if box and filled:
+        d.rounded_rectangle(frame, radius=th // 3, fill=0)
+    elif box:
+        d.rounded_rectangle(frame, radius=th // 3, outline=0, width=2)
+    d.text((W / 2, th / 2), text, font=f, fill=255 if box and filled else 0, anchor="mm")
+    if not box and "      " in text:  # no price yet: a line to write it on
+        x0 = (W - f.getlength(text)) / 2 + f.getlength(text.split("      ")[0]) + 4
+        x1 = x0 + f.getlength("      ") - 4
+        d.line((x0, th - TAG_PAD - 1, x1, th - TAG_PAD - 1), fill=0, width=2)
     return img.point(lambda v: 255 if v > 140 else 0).convert("1")
 
 
@@ -252,9 +264,7 @@ def _bitmap_label(username, nickname, price, qty, width_mm, height_mm, free=Fals
         return text
 
     name = "@" + (username or "")[:24]
-    lines = [name] if width(name, True, nh) <= w else [fit(name, True, nh)]
-    if lines[0] != name:  # 2 lines, like the printer-font labels
-        lines.append(fit(name[len(lines[0]):], True, nh))
+    ntag = _price_tag(name, nh, w, filled=True, cut=True, scale=NAME_SCALE)  # the @name in a filled tag
     img = Image.new("L", (W, H), 255)
     draw = ImageDraw.Draw(img)
 
@@ -265,12 +275,14 @@ def _bitmap_label(username, nickname, price, qty, width_mm, height_mm, free=Fals
             x += font(key, px).getlength(piece)
 
     amount = _amount(price, qty, free)
-    tag = _price_tag(amount, ph, w, filled=price > 0 or free)
-    y = _block_top(H, len(lines), nh, kh if nickname else 0, tag.height if tag else ph)
-    for line in lines:
-        put(line, True, nh, y)
-        y += nh + _line_gap(nh)
-    y += ROW_GAP - _line_gap(nh)
+    tag = _price_tag(amount, ph, w, box=False)  # the price: plain heavy text
+    y = _block_top(H, ntag.height if ntag else nh, kh if nickname else 0, tag.height if tag else ph)
+    if ntag:
+        img.paste(ntag.convert("L"), ((W - ntag.width) // 2, y))
+        y += ntag.height + ROW_GAP
+    else:
+        put(fit(name, True, nh), True, nh, y)
+        y += nh + ROW_GAP
     if nickname:
         put(fit(nickname, False, kh), False, kh, y)
         y += kh + ROW_GAP
@@ -286,49 +298,49 @@ def _bitmap_label(username, nickname, price, qty, width_mm, height_mm, free=Fals
 
 
 def _text_label(username, nickname, price, qty, width_mm=50, height_mm=30, free=False, flip=False):
-    """TSPL for one label in the invisible table (see STYLES), every row centred: the @name on top (2 lines
-    if long), the nickname under it, the price on the bottom line."""
-    H = height_mm * DOTS_PER_MM
+    """TSPL for one label in the invisible table (see STYLES), every row centred, the block in the
+    middle: the @name in a filled tag (a long one ends with "…"), the nickname under it, and the
+    price in heavy letters (no box). Without Pillow / the fonts, the printer's own font does the name and price."""
+    H, W = height_mm * DOTS_PER_MM, width_mm * DOTS_PER_MM
     st, w, _ = _table(width_mm, height_mm)
     (name_f, nick_f, price_f) = st
     (nw, nh), (kw, kh), (pw, ph) = (_cell(s) for s in st)
-    out = _head(width_mm, height_mm, flip)
+    cmds = [c.encode("ascii") for c in _head(width_mm, height_mm, flip)]
 
-    W = width_mm * DOTS_PER_MM
-
-    def text(spec, y, s, bold=False):  # one row, centred across the label
+    def text(spec, y, s, bold=False):  # one row in the printer's font, centred across the label
         f, mx, my = spec
         x = (W - len(s) * _cell(spec)[0] - (1 if bold else 0)) // 2
-        out.append(f'TEXT {x},{y},"{f}",0,{mx},{my},"{s}"')
+        cmds.append(f'TEXT {x},{y},"{f}",0,{mx},{my},"{s}"'.encode("ascii"))
         if bold:  # the same text 1 dot to the right: built-in fonts have no bold, this fakes it
-            out.append(f'TEXT {x + 1},{y},"{f}",0,{mx},{my},"{s}"')
+            cmds.append(f'TEXT {x + 1},{y},"{f}",0,{mx},{my},"{s}"'.encode("ascii"))
 
-    lines = _wrap("@" + _ascii(username, 24), (w - 1) // nw)
+    name = "@" + _ascii(username, 24)
+    ntag = _price_tag(name, nh, w, filled=True, cut=True, scale=NAME_SCALE)  # the @name: filled tag
     nick = _ascii(nickname, min(NICK_LEN, w // kw)).strip() if nickname else ""
     amount = _ascii(_amount(price, qty, free), (w - 1) // pw)
-    tag = _price_tag(amount, ph, w, filled=price > 0 or free)  # the price: its own font, as a tag
-    y = _block_top(H, len(lines), nh, kh if nick else 0, tag.height if tag else ph)
-    for line in lines:
-        text(name_f, y, line, bold=True)
-        y += nh + _line_gap(nh)
-    y += ROW_GAP - _line_gap(nh)
+    tag = _price_tag(amount, ph, w, box=False)  # the price: plain heavy text ("PHP ____": a write-in line)
+    y = _block_top(H, ntag.height if ntag else nh, kh if nick else 0, tag.height if tag else ph)
+    if ntag:
+        cmds.append(_bitmap_cmd((W - ntag.width) // 2, y, ntag))
+        y += ntag.height + ROW_GAP
+    else:
+        per_line = (w - 1) // nw
+        text(name_f, y, name if len(name) <= per_line else name[:per_line - 3] + "...", bold=True)
+        y += nh + ROW_GAP
     if nick:
         text(nick_f, y, nick)
         y += kh + ROW_GAP
-    parts = [s.encode("ascii") for s in out]
     if tag:
-        parts.append(_bitmap_cmd((W - tag.width) // 2, y, tag))
-    else:  # no Pillow / fonts: the printer's font, bold
+        cmds.append(_bitmap_cmd((W - tag.width) // 2, y, tag))
+    else:
         text(price_f, y, amount, bold=True)
-        parts += [s.encode("ascii") for s in out[len(parts):]]
-    return b"\r\n".join(parts + [b"PRINT 1,1", b""])
+    return b"\r\n".join(cmds + [b"PRINT 1,1", b""])
 
 
-def _block_top(H, name_lines, nh, nick_h, price_h):
+def _block_top(H, name_h, nick_h, price_h):
     """Where the name/nickname/price block starts so it sits in the middle of the label: the spare
     space goes evenly above and below it, not between the rows."""
-    block = name_lines * nh + (name_lines - 1) * _line_gap(nh) + (ROW_GAP + nick_h if nick_h else 0) \
-        + ROW_GAP + price_h
+    block = name_h + (ROW_GAP + nick_h if nick_h else 0) + ROW_GAP + price_h
     return max(MARGIN, (H - block) // 2)
 
 

@@ -31,6 +31,8 @@ class Dedupe:
 
 
 OFFLINE_FAST_TRIES = 90  # ~15 min of checking every <=10 s
+BLOCKED_WAIT = 60        # TikTok refused the connection ("DEVICE_BLOCKED"): give it a minute
+PAUSED_WAIT = 15         # the other account is live: look again in a while
 
 
 def backoff(fails, offline):
@@ -58,9 +60,13 @@ def _pick(obj, *names):
 
 
 class PinListener:
-    def __init__(self, handle, on_pin, on_status=lambda s: None):
+    def __init__(self, handle, on_pin, on_status=lambda s: None, may_check=lambda: True, delay=0.0):
+        """may_check: False while another account is live (only one connection at a time, which is
+        what TikTok tolerates). delay: seconds before the first check, so two accounts don't ask
+        TikTok at the same moment."""
         self.handle = clean_handle(handle)
         self.on_pin, self._report = on_pin, on_status
+        self.may_check, self.delay = may_check, delay
         self.dedupe, self._stop = Dedupe(), threading.Event()
         self.thread = self._loop = self._client = None
 
@@ -95,9 +101,19 @@ class PinListener:
         except ImportError:
             self.on_status("library_missing")  # pip install TikTokLive
             return
+        try:
+            from TikTokLive.client.errors import WebcastBlockedError
+        except ImportError:  # an older library: no such error
+            WebcastBlockedError = ()
         fails = 0
         self._loop = asyncio.get_running_loop()
+        if self.delay:
+            await asyncio.sleep(self.delay)
         while not self._stop.is_set():
+            if not self.may_check():  # the other account is live: don't open a second connection
+                self.on_status("paused")
+                await asyncio.sleep(PAUSED_WAIT)
+                continue
             client = self._client = TikTokLiveClient(unique_id=f"@{self.handle}")
 
             @client.on(ConnectEvent)
@@ -143,6 +159,12 @@ class PinListener:
                 offline = True
                 fails += 1  # see backoff(): fast for a while, then slower
                 self.on_status("not_live")
+            except WebcastBlockedError:  # TikTok refused this PC's connection for now
+                fails += 1
+                log.warning("TikTok blocked the live connection for @%s (DEVICE_BLOCKED); waiting", self.handle)
+                self.on_status("blocked")
+                await asyncio.sleep(BLOCKED_WAIT)
+                continue
             except Exception as e:  # noqa: BLE001
                 fails += 1
                 log.warning("listener error for @%s", self.handle, exc_info=True)

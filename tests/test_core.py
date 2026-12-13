@@ -38,7 +38,15 @@ class T(unittest.TestCase):
         self.core.price = 100
 
     def tearDown(self):
-        self.core.store.db.close()
+        # let the printer queue finish its last label first: it records "printed" in the database,
+        # and closing the database under it crashes Python (only tests ever close it while running)
+        for _ in range(60):
+            if self.core.printq.q.empty():
+                break
+            time.sleep(0.05)
+        time.sleep(0.3)
+        with self.core.store.lock:
+            self.core.store.db.close()
         self.d.cleanup()
 
     def test_handles(self):
@@ -214,15 +222,16 @@ class T(unittest.TestCase):
                          {"handle": "shop.one", "handle2": "shop.two", "auto": False})
         made = []
 
-        def fake(raw, on_pin, on_status):
+        def fake(raw, on_pin, on_status, may_check=None, delay=0):
             m = mock.Mock(handle=raw.lstrip("@").lower())
             m.start.return_value = True
-            m.status = on_status
+            m.status, m.delay = on_status, delay
             made.append(m)
             return m
         with mock.patch("sublink.app.PinListener", side_effect=fake):
             self.assertEqual(self.core.listen("@shop.one"), {"ok": True})       # + the saved second account
             self.assertEqual([m.handle for m in made], ["shop.one", "shop.two"])
+            self.assertEqual([m.delay for m in made], [0.0, 7.0])                # the 2nd account checks a bit later
             made[0].status("not_live")
             made[1].status("connected")                                         # the other account went live
             self.assertEqual(self.core.status["listener"], "connected")
@@ -236,6 +245,15 @@ class T(unittest.TestCase):
         self.assertNotIn("listener_detail", self.core.status)
         self.assertEqual(self.core.set_handle("", 2), {"ok": True})               # second account cleared
         self.assertEqual(self.core.store.get_config("tiktok"), {"handle": "shop.one", "auto": False})
+
+    def test_only_one_account_connects_at_a_time(self):
+        self.core.tt = {"shop.one": "connected", "shop.two": "not_live"}
+        self.assertFalse(self.core._may_check("shop.two"))                      # one is live: the other waits
+        self.assertTrue(self.core._may_check("shop.one"))
+        self.core.tt = {"shop.one": "not_live", "shop.two": "blocked"}
+        self.assertTrue(self.core._may_check("shop.two"))
+        self.core._tt_status("shop.two", "paused")
+        self.assertEqual(self.core.status["listener"], "not_live")              # a paused account isn't "the" status
 
     def test_stopped_listener_reports_and_passes_nothing(self):
         from sublink.listener import PinListener
@@ -355,8 +373,11 @@ class T(unittest.TestCase):
         sizes = lambda u, n, p, q: [r[:3] for r in re.findall(r'TEXT \d+,\d+,"(\d)",0,(\d),(\d),"(.*)"',
                                                                  tspl_text(label(u, n, p, q, 1)))]
         a, b = sizes("ana", "Ana", 50, 1), sizes("mariaclara.ph", "Maria Clara Santos", 1200, 2)
-        self.assertEqual(a, b)  # short or long, every line gets the same size
-        self.assertEqual(a[0], ("4", "1", "1"))  # 50x30 mm: big bold @name
+        self.assertEqual(a, b)  # short or long, the nickname line gets the same size
+        self.assertEqual(a[0], ("3", "1", "1"))  # 50x30 mm nickname (the @name and price are tags)
+        import re as _re
+        tags = lambda u: [tuple(map(int, m)) for m in _re.findall(rb"BITMAP \d+,\d+,(\d+),(\d+),0,", label(u, "", 99, 1, 1))]
+        self.assertEqual(tags("ana")[0][1], tags("the.real.bea_store22")[0][1])  # name tags: same height
 
     def test_other_alphabets_print_as_picture(self):
         import re
@@ -379,43 +400,46 @@ class T(unittest.TestCase):
 
     def test_label_lines_fit_and_are_centred(self):
         import re
-        from sublink.printing import FONTS
+        from unittest import mock
+        from sublink.printing import FONTS, _wrap
         cases = [("ana_k", "Ana", 150, 1), ("mariaclara", "Maria", 250, 2),
                  ("the.real.bea_store22", "Bea Store", 1200, 1), ("x" * 24, "N" * 28, 49999, 99)]
-        for wmm, hmm in [(50, 30), (40, 30), (58, 40), (100, 50), (40, 20)]:
+        for wmm, hmm in [(50, 30), (40, 30), (58, 40), (100, 50), (40, 20), (30, 20)]:
             W, H = wmm * 8, hmm * 8
             for u, n, p, q in cases:
                 data = label(u, n, p, q, 1234, wmm, hmm)
                 tspl = tspl_text(data)
-                rows = re.findall(r'TEXT (\d+),(\d+),"(\d)",0,(\d),(\d),"(.*)"', tspl)
-                self.assertTrue(rows)
                 msg = f"{wmm}x{hmm} {u!r}"
-                for x, y, f, mx, my, text in rows:
+                rows = re.findall(r'TEXT (\d+),(\d+),"(\d)",0,(\d),(\d),"(.*)"', tspl)
+                for x, y, f, mx, my, text in rows:                          # the nickname line
                     tw, th = len(text) * FONTS[f][0] * int(mx), FONTS[f][1] * int(my)
-                    self.assertLessEqual(int(x) + tw, W, msg)        # no run-off on the right
-                    self.assertLessEqual(int(y) + th, H, msg)        # no run-off at the bottom
-                    self.assertLessEqual(abs(W - tw - 2 * int(x)), 2, msg)  # centred (bold copy is 1 dot over)
-                name = rows[0]
-                self.assertEqual(rows[1][5], name[5])  # name printed twice = bold
-                lines = [r[5] for r in rows if r[2:5] == name[2:5]][::2]  # the @name's lines (bold = 2 copies)
-                self.assertLessEqual(len(lines), 2, msg)                     # a long name: 2 lines at most
-                self.assertEqual("".join(lines), "@" + u, msg)               # nothing cut off
-                (bx, by, bw, bh), = [tuple(map(int, m)) for m in re.findall(rb"BITMAP (\d+),(\d+),(\d+),(\d+),0,", data)]
-                self.assertGreater(by, max(int(r[1]) for r in rows), msg)    # the price tag is the last row
-                top, bottom = int(rows[0][1]), H - (by + bh)
-                self.assertLessEqual(abs(top - bottom), 2, msg)              # block centred: no gap in the middle
-                self.assertLessEqual(abs(W - bw * 8 - 2 * bx), 8, msg)       # centred
-                self.assertLessEqual(bx + bw * 8, W, msg)
-                self.assertNotIn("#1234", tspl)                              # no order number
+                    self.assertLessEqual(int(x) + tw, W, msg)
+                    self.assertLessEqual(abs(W - tw - 2 * int(x)), 2, msg)  # centred
+                tags = [tuple(map(int, m)) for m in re.findall(rb"BITMAP (\d+),(\d+),(\d+),(\d+),0,", data)]
+                self.assertEqual(len(tags), 2, msg)                         # @name tag + price tag
+                (nx, ny, nb, nh), (px, py, pb, ph) = tags
+                for x, y, wb, h in tags:
+                    self.assertLessEqual(x + wb * 8, W, msg)                # inside the label
+                    self.assertLessEqual(abs(W - wb * 8 - 2 * x), 8, msg)   # centred
+                self.assertLess(ny + nh, py, msg)                           # name on top, price below
+                self.assertLessEqual(abs(ny - (H - (py + ph))), 2, msg)     # block centred: no gap in the middle
+                self.assertNotIn("#1234", tspl)                             # no order number
         self.assertNotIn('""', tspl_text(label("ana_k", "", 150, 1, 1)))  # no blank nickname line
         self.assertIn("DIRECTION 0", tspl_text(label("ana_k", "", 150, 1, 1)))      # right way up
         self.assertIn("DIRECTION 1", tspl_text(label("ana_k", "", 150, 1, 1, flip=True)))  # "upside down" setting
-        from unittest import mock
         with mock.patch("sublink.printing._price_tag", return_value=None):  # no Pillow / fonts on the PC
-            self.assertIn('"PHP 150"', label("ana_k", "", 150, 1, 1).decode())  # printer-font price instead
-        from sublink.printing import _wrap
-        self.assertEqual(_wrap("@www.tiktokgojo2", 13), ["@www.", "tiktokgojo2"])  # breaks after the dot
-        self.assertEqual(_wrap("@ana_k", 13), ["@ana_k"])
+            plain = label("the.real.bea_store22", "", 150, 1, 1, 30, 20).decode()
+            self.assertIn('"PHP 150"', plain)                                # printer-font price instead
+            self.assertRegex(plain, r'"@the\.real\.[^"]*\.\.\."')           # long name cut with "..."
+        self.assertEqual(_wrap("@www.tiktokgojo2", 13), ["@www.", "tiktokgojo2"])
+
+    def test_name_tag_cuts_long_names(self):
+        from sublink.printing import _price_tag
+        long_tag = _price_tag("@" + "x" * 24, 24, 216, filled=True, cut=True, scale=1.1)
+        short_tag = _price_tag("@ana", 24, 216, filled=True, cut=True, scale=1.1)
+        self.assertLessEqual(long_tag.width, 216)                           # fits the label, cut with "…"
+        self.assertEqual(long_tag.height, short_tag.height)                 # same size as a short name
+        self.assertLess(short_tag.width, long_tag.width)
 
     def test_http_auth_host_export_unblock(self):
         import json
